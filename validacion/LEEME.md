@@ -14,3 +14,12 @@ Si la palabra ya era la misma, agregar o quitar una línea en blanco para que ha
 - Las lecturas se guardan cifradas (`datos/*.csv.enc`), un archivo por estación y mes.
 - Los registros de Actions son públicos: ningún script imprime lecturas.
 - `CLAVE_DATOS` no se puede recuperar. Si se pierde, hay que descargar todo otra vez.
+
+## Cuándo cambiar al calibrado
+Se decide con las predicciones guardadas a las 8:00 (`resultados/calibracion_diaria.csv`), no con las del ajuste inicial. Propuesta: al menos 30 días y 20 horas no favorables, y que se cumplan las tres condiciones:
+
+1. Avisa al menos la mitad de las horas no favorables.
+2. No da más de 2 falsas alarmas por cada aviso correcto.
+3. Le gana a la climatología simple. Si empata, conviene usar la climatología, que es más sencilla.
+
+Durante la prueba no volver a correr `calibrar`: cambiaría el modelo a la mitad.

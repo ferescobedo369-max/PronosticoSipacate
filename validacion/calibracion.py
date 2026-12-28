@@ -206,7 +206,7 @@ def predecir(horarias, dia):
         r = mod["velocidad"].get(str(e), [1, 0])
         res.append(f.assign(p_cal=prob(mod["combinado"], f[V2]), vel_cal=(r[0] * f["pro_vel"] + r[1]).clip(lower=0),
                             p_ori=m.favorable(f["pro_dir"]).astype(float)))
-    return pd.concat(res)[["dia", "estacion", "hora", "p_ori", "p_cal", "pro_vel", "vel_cal"]]
+    return pd.concat(res)[["dia", "estacion", "hora", "p_ori", "clima", "p_cal", "pro_vel", "vel_cal"]]
 
 
 def registrar(p):
@@ -230,7 +230,7 @@ def marcador(horarias):
         v = h["dir"].get(t, np.nan) if h is not None else np.nan
         y.append(np.nan if np.isnan(v) else float(m.favorable(v)))
     p = p.assign(y=y).dropna(subset=["y"])
-    return None if p.empty else {"dias": p["dia"].nunique(), "original": puntaje(p, "p_ori"), "calibrado": puntaje(p, "p_cal")}
+    return None if p.empty else {"dias": p["dia"].nunique(), "original": puntaje(p, "p_ori"), "calibrado": puntaje(p, "p_cal"), "clima": puntaje(p, "clima")}
 
 
 def linea(p, mar):
@@ -240,7 +240,7 @@ def linea(p, mar):
     t = ("🧪 Calibrado (en prueba): favorable en todas las estaciones " +
          (f"desde las {ok[0]}:00" if ok else "sin hora segura en la ventana") + f"; mínimo {100 * peor.min():.0f} % a las {peor.idxmin()}:00.")
     if mar:
-        a, b = mar["original"], mar["calibrado"]
-        t += (f" Van {mar['dias']} días de prueba: de {a['malas']} horas no favorables, el original avisó {a['avisadas']} "
-              f"y el calibrado {b['avisadas']} (falsas alarmas: {a['falsas']} y {b['falsas']}).")
+        a, b, k = mar["original"], mar["calibrado"], mar["clima"]
+        t += (f" Van {mar['dias']} días de prueba: de {a['malas']} horas no favorables, el original avisó {a['avisadas']}, "
+              f"la climatología {k['avisadas']} y el calibrado {b['avisadas']} (falsas alarmas: {a['falsas']}, {k['falsas']} y {b['falsas']}).")
     return t
