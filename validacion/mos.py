@@ -5,9 +5,9 @@ u y v (de ahí sale la dirección), velocidad y probabilidad de que sea favorabl
 Solo usa lo que se conoce a las 8:00 del día de la corrida.
 
 Reglas para que las pruebas sean válidas:
- - Todo se evalúa hacia adelante: cada bloque se predice con modelos ajustados SOLO con fechas anteriores.
- - El método se elige con bloques de 2025-01 a 2026-06. El examen final (desde 2026-07) no se usa para elegir.
- - La climatología de entrada usa solo datos anteriores a la primera corrida (mar-2024).
+ - Todo se evalúa hacia adelante: cada bloque de 14 días se predice con modelos ajustados SOLO con fechas anteriores.
+ - El método se elige con abril y mayo de 2026. El examen final (nov-dic de 2026) no se usa para elegir.
+ - La climatología y el modelo de estaciones usan solo lecturas de 2022 a febrero de 2026.
  - Los intervalos salen de remuestrear semanas completas (los días seguidos se parecen entre sí).
 """
 import gzip
@@ -27,8 +27,8 @@ import redmet
 
 warnings.filterwarnings("ignore")
 INI_FC = pd.Timestamp(corridas.INICIO)
-BLOQUES = pd.date_range("2025-01-01", "2027-12-01", freq="2MS")
-EXAMEN = pd.Timestamp("2026-07-01")
+BLOQUES = pd.date_range("2026-04-01", "2028-12-31", freq="14D")
+EXAMEN = pd.Timestamp("2026-11-01")
 HORAS_EVAL = range(9, 18)                     # 9:00–17:00
 DIR_MODELOS = c.BASE / "modelos"
 OBJ = ["u", "v", "vel"]
@@ -65,9 +65,8 @@ def base_pronostico(f):
     g = f.groupby("corrida")
     for k in (-2, -1, 1):
         f[f"v10_{k}"], f[f"u10_{k}"] = g["v10"].shift(-k), g["u10"].shift(-k)
-    f["pres_24"] = f["pres"] - g["pres"].shift(24)
     d = f.groupby(["corrida", "lead"])
-    f["d_velmax"], f["d_rad"], f["d_dpres"] = d["vel10"].transform("max"), d["rad"].transform("mean"), d["dpres"].transform("mean")
+    f["d_velmax"] = d["vel10"].transform("max")
     f["d_vmed"], f["d_umed"] = d["v10"].transform("mean"), d["u10"].transform("mean")
     m = f.pivot_table(index=["corrida", "lead"], columns="hora", values="v10", dropna=False).reindex(columns=range(24))
     b = pd.Series(_brisa(m.to_numpy()), index=m.index, name="d_brisa")
@@ -92,6 +91,7 @@ def armar(f, o, clima):
         err = (po - pf).rolling(7, min_periods=3).mean().shift(1)       # error de los 7 días previos
         x[f"err7_{n}"] = err.to_numpy()[fila, h]
         x[f"ayer_{n}"] = po.shift(1).to_numpy()[fila, h]
+        x[f"sem_{n}"] = po.rolling(7, min_periods=3).mean().shift(1).to_numpy()[fila, h]
         man = po.iloc[:, :8]
         x[f"mad_{n}"] = man.mean(axis=1).where(man.notna().sum(axis=1) >= 4).to_numpy()[fila]   # 00:00–07:00 de hoy
         x[f"maderr_{n}"] = (man - pf.iloc[:, :8]).mean(axis=1).where(man.notna().sum(axis=1) >= 4).to_numpy()[fila]
@@ -109,69 +109,79 @@ def c_fav(d):
     return ((d >= c.FAVORABLE[0]) & (d <= c.FAVORABLE[1])).astype(float)
 
 
-VAR = ["u10", "v10", "vel10", "u100", "v100", "vel100", "raf", "temp", "pres", "rad", "nube", "dpres", "pres_24",
-       "v10_-2", "u10_-2", "v10_-1", "u10_-1", "v10_1", "u10_1", "d_velmax", "d_rad", "d_dpres", "d_vmed", "d_umed", "d_brisa",
-       "sen", "cos", "cl_u", "cl_v", "cl_vel", "cl_fav", "err7_u", "err7_v", "err7_vel", "ayer_u", "ayer_v", "ayer_vel",
-       "mad_u", "mad_v", "mad_vel", "maderr_u", "maderr_v", "maderr_vel", "ayer_brisa"]
+# Lo que dicen las estaciones (se conoce a las 8:00) y lo que dice el pronóstico
+VE = ["lead", "hora", "hsen", "hcos", "sen", "cos", "cl_u", "cl_v", "cl_vel", "cl_fav", "ayer_u", "ayer_v", "ayer_vel",
+      "sem_u", "sem_v", "sem_vel", "mad_u", "mad_v", "mad_vel", "ayer_brisa"]
+VP = ["u10", "v10", "vel10", "raf", "v10_-2", "v10_-1", "v10_1", "d_velmax", "d_vmed", "d_brisa", "err7_u", "err7_v", "err7_vel",
+      "maderr_u", "maderr_v", "maderr_vel"]
 
 
 # ---------- Modelos (uno por estación) ----------
-class Lineal:
-    """Regresión ridge / logística por hora del día."""
+class Estaciones:
+    """Solo lecturas: árboles potenciados ajustados con 2022 – feb-2026."""
+    P = dict(learning_rate=.04, max_iter=200, max_leaf_nodes=12, min_samples_leaf=150, l2_regularization=20, max_features=.5, random_state=1)
 
     def fit(self, x):
-        self.med, self.m = x[VAR].median().fillna(0), {}
-        for h, g in x.groupby("hora"):
-            X = self._x(g)
-            q = {n: make_pipeline(StandardScaler(), Ridge(50.0)).fit(X, g[f"y_{n}"]) for n in OBJ}
-            k = g["y_fav"].notna()
-            y = g.loc[k, "y_fav"]
-            q["fav"] = (make_pipeline(StandardScaler(), LogisticRegression(C=.02, max_iter=500)).fit(X[k.to_numpy()], y)
-                        if min(y.sum(), len(y) - y.sum()) >= 10 else (y.sum() + 1) / (len(y) + 2))
-            self.m[h] = q
-        return self
-
-    def _x(self, g):
-        return np.c_[g[VAR].fillna(self.med).to_numpy(), g["lead"] == 1, g["lead"] == 2]
-
-    def predict(self, x):
-        r = pd.DataFrame(np.nan, index=x.index, columns=OBJ + ["p"])
-        for h, g in x.groupby("hora"):
-            if h in self.m:
-                X, q = self._x(g), self.m[h]
-                for n in OBJ:
-                    r.loc[g.index, n] = q[n].predict(X)
-                r.loc[g.index, "p"] = q["fav"] if isinstance(q["fav"], float) else q["fav"].predict_proba(X)[:, 1]
-        return r
-
-
-class Arboles:
-    """Árboles potenciados: captan relaciones no lineales (brisa, nortes)."""
-    P = dict(learning_rate=.04, max_iter=220, max_leaf_nodes=12, min_samples_leaf=80, l2_regularization=10, max_features=.4, random_state=1)
-    V = VAR + ["lead", "hora", "hsen", "hcos"]
-
-    def fit(self, x):
-        self.m = {n: HistGradientBoostingRegressor(**self.P).fit(x[self.V], x[f"y_{n}"]) for n in OBJ}
+        self.m = {n: HistGradientBoostingRegressor(**self.P).fit(x[VE], x[f"y_{n}"]) for n in OBJ}
         k = x["y_fav"].notna()
-        self.m["fav"] = HistGradientBoostingClassifier(**self.P).fit(x.loc[k, self.V], x.loc[k, "y_fav"])
+        self.m["p"] = HistGradientBoostingClassifier(**self.P).fit(x.loc[k, VE], x.loc[k, "y_fav"])
         return self
 
     def predict(self, x):
-        r = pd.DataFrame({n: self.m[n].predict(x[self.V]) for n in OBJ}, index=x.index)
-        r["p"] = self.m["fav"].predict_proba(x[self.V])[:, 1]
+        r = pd.DataFrame({n: self.m[n].predict(x[VE]) for n in OBJ}, index=x.index)
+        r["p"] = self.m["p"].predict_proba(x[VE])[:, 1]
         return r
 
 
-class Mezcla:
+def _logit(p):
+    p = np.clip(p, .01, .99)
+    return np.log(p / (1 - p))
+
+
+class Combinado:
+    """Corrige el modelo de estaciones con el pronóstico ECMWF: regresión ridge sobre lo que le faltó."""
+
+    def __init__(self, est):
+        self.est = est
+
+    def _x(self, x, b):
+        X = x[VP].assign(b_u=b["u"], b_v=b["v"], b_vel=b["vel"], b_l=_logit(b["p"]))
+        for n, f in (("u", "u10"), ("v", "v10"), ("vel", "vel10")):
+            X[f"dif_{n}"] = x[f] - b[n]              # en qué difieren ECMWF y estaciones
+        X["dif_v_brisa"] = X["dif_v"] * x["hsen"]
+        return X.fillna(self.med)
+
     def fit(self, x):
-        self.a, self.b = Lineal().fit(x), Arboles().fit(x)
+        self.med = 0
+        b = self.est.predict(x)
+        self.med = self._x(x, b).where(x[VP].notna().all(axis=1)).median().fillna(0)
+        X, h = self._x(x, b), x["hora"].to_numpy()
+        self.m = {}
+        for q in range(24):
+            k = np.minimum((h - q) % 24, (q - h) % 24) <= 1       # la hora y sus vecinas: más datos
+            if k.sum() < 200:
+                continue
+            g = {n: make_pipeline(StandardScaler(), Ridge(300.0)).fit(X[k], (x[f"y_{n}"] - b[n])[k]) for n in OBJ}
+            y = x["y_fav"].where(k).dropna()
+            g["p"] = (make_pipeline(StandardScaler(), LogisticRegression(C=.02, max_iter=500)).fit(X.loc[y.index], y)
+                      if min(y.sum(), len(y) - y.sum()) >= 15 else None)
+            self.m[q] = g
         return self
 
     def predict(self, x):
-        return (self.a.predict(x) + self.b.predict(x)) / 2
+        r = self.est.predict(x)
+        X = self._x(x, r.copy())
+        for q, i in x.groupby("hora").groups.items():
+            if q in self.m:
+                for n in OBJ:
+                    r.loc[i, n] += self.m[q][n].predict(X.loc[i])
+                if self.m[q]["p"] is not None:
+                    r.loc[i, "p"] = self.m[q]["p"].predict_proba(X.loc[i])[:, 1]
+        r["vel"] = r["vel"].clip(lower=0)
+        return r
 
 
-METODOS = {"Lineal": Lineal, "Árboles": Arboles, "Mezcla": Mezcla}
+METODOS = ["Solo estaciones", "Estaciones + ECMWF"]
 
 
 def rumbo_de(u, v):
@@ -180,7 +190,7 @@ def rumbo_de(u, v):
 
 
 # ---------- Validación hacia adelante ----------
-def validar(datos, obs):
+def validar(datos, obs, bases):
     """datos: {estación: tabla de armar()}. Devuelve predicciones, todas hechas con el pasado."""
     fin, res = max(x["corrida"].max() for x in datos.values()), []
     for i, ini in enumerate(BLOQUES):
@@ -190,11 +200,10 @@ def validar(datos, obs):
         for e, x in datos.items():
             ent = x[(x["fecha"] < ini)].dropna(subset=["y_u", "y_v", "y_vel"])
             pru = x[(x["corrida"] >= ini) & (x["corrida"] < sig)].dropna(subset=["y_u", "y_dir"])
-            if len(pru) == 0 or len(ent) < 3000:
+            if len(pru) == 0 or len(ent) < 1500:
                 continue
             r = pru[["corrida", "fecha", "lead", "hora", "y_u", "y_v", "y_vel", "y_dir", "y_fav"]].assign(estacion=e)
-            pred = {"Lineal": Lineal().fit(ent).predict(pru), "Árboles": Arboles().fit(ent).predict(pru)}
-            pred["Mezcla"] = (pred["Lineal"] + pred["Árboles"]) / 2
+            pred = {"Solo estaciones": bases[e].predict(pru), "Estaciones + ECMWF": Combinado(bases[e]).fit(ent).predict(pru)}
             pred["ECMWF original"] = pd.DataFrame({"u": pru["u10"], "v": pru["v10"], "vel": pru["vel10"], "p": (pru["v10"] >= 0) * 1.0})
             o = obs[e]
             cl = climatologia(o[o.index < ini])[pru["fecha"].dt.month - 1, pru["hora"]]
@@ -264,18 +273,29 @@ def observado():
     return r
 
 
+def ajustar_estaciones(obs):
+    """Modelo que solo usa lecturas, con todo lo anterior al primer pronóstico guardado."""
+    r = {}
+    for e, o in obs.items():
+        v = o[o.index < INI_FC]
+        f = base_pronostico(corridas.dias_sin_pronostico(v["u"].dropna().index.min().normalize() + pd.Timedelta(days=8),
+                                                         INI_FC - pd.Timedelta(days=3)))
+        r[e] = Estaciones().fit(armar(f, v, climatologia(v)).dropna(subset=["y_u", "y_v", "y_vel"]).reset_index(drop=True))
+    return r
+
+
 def preparar(obs, desde=None):
-    f = corridas.leer()
-    if desde is not None:
-        f = f[f["corrida"] >= desde]
-    f = base_pronostico(f)
+    f = base_pronostico(corridas.leer(desde))
     return {e: armar(f, o, climatologia(o[o.index < INI_FC])) for e, o in obs.items()}
 
 
-def ajustar_final(datos, metodo, hasta):
+def ajustar_final(datos, metodo, hasta, bases):
     """Modelo con todo lo conocido antes de `hasta`."""
-    return {"metodo": metodo, "hasta": hasta, "modelos": {
-        e: METODOS[metodo]().fit(x[x["fecha"] < hasta].dropna(subset=["y_u", "y_v", "y_vel"])) for e, x in datos.items()}}
+    m = {}
+    for e, x in datos.items():
+        ent = x[x["fecha"] < hasta].dropna(subset=["y_u", "y_v", "y_vel"]).reset_index(drop=True)
+        m[e] = Combinado(bases[e]).fit(ent) if metodo == "Estaciones + ECMWF" else bases[e]
+    return {"metodo": metodo, "hasta": hasta, "modelos": m, "bases": bases}
 
 
 def predecir(mod, datos, corrida):

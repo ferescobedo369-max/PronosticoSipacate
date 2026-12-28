@@ -1,4 +1,4 @@
-"""Histórico. Uso: python 7_Validacion_Historica.py descargar | analizar | corridas | entrenar"""
+"""Histórico. Uso: python 7_Validacion_Historica.py descargar | analizar | entrenar"""
 import sys
 import tempfile
 import time
@@ -7,7 +7,6 @@ from pathlib import Path
 import pandas as pd
 
 import config as c
-import corridas
 import grafica
 import metricas as m
 import mos
@@ -73,18 +72,11 @@ def analizar():
     telegram.texto("\n".join(lineas))
 
 
-def bajar_corridas():
-    f = corridas.actualizar(pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize())
-    d = corridas.leer()
-    print(f"Corridas guardadas: {d['corrida'].nunique()}. No disponibles: {len(f)} {f[:15]}")
-    print("Porcentaje sin dato por variable:", (100 * d.isna().mean()).round(1).to_dict())
-
-
 def entrenar():
-    """Elige el método con datos hasta jun-2026, lo examina con los posteriores y guarda el modelo titular."""
+    """Elige el método con abril y mayo de 2026, lo examina con noviembre y diciembre y guarda el modelo titular."""
     obs = mos.observado()
-    datos = mos.preparar(obs)
-    t = mos.validar(datos, obs)
+    bases, datos = mos.ajustar_estaciones(obs), mos.preparar(obs)
+    t = mos.validar(datos, obs, bases)
     ev = t[t["hora"].isin(mos.HORAS_EVAL)]
     sel, exa = ev[ev["corrida"] < mos.EXAMEN], ev[ev["corrida"] >= mos.EXAMEN]
     rs = mos.resumen(sel)
@@ -93,8 +85,6 @@ def entrenar():
     partes = [("Selección 9–17 h", sel), ("Examen 9–17 h", exa), ("Examen ventana 12–16 h", v)]
     partes += [(f"Examen, {n}", exa[exa["lead"] == k]) for k, n in enumerate(("hoy", "mañana", "pasado mañana"))]
     partes += [(f"Examen, {i['nombre']}", exa[exa["estacion"] == e]) for e, i in c.ESTACIONES.items()]
-    partes += [("Examen, zafra nov-dic", exa[exa["corrida"] >= "2026-11-01"]),
-               ("Zafra ene-abr 2026 (selección)", sel[(sel["corrida"] >= "2026-01-01") & (sel["corrida"] < "2026-05-01")])]
     tab = pd.concat([mos.resumen(z).assign(parte=n) for n, z in partes if len(z)])
     mej = pd.DataFrame([{"parte": n, "metodo": met, **mos.mejora(z, met, b)} for n, z in partes if len(z)
                         for b in ("ECMWF original", "Climatología", "Persistencia")])
@@ -108,7 +98,7 @@ def entrenar():
     conf = exa.groupby(b, observed=True).agg(p=(f"{met}|p", "mean"), y=("y_fav", "mean"), n=("y_fav", "size")).reset_index(drop=True)
     print("Fiabilidad de la probabilidad:"); print(conf.round(3).to_string(index=False))
     conf.to_csv(c.RESULTADOS / "mos_fiabilidad.csv", index=False)
-    modelo = mos.ajustar_final(datos, met, pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize())
+    modelo = mos.ajustar_final(datos, met, pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize(), bases)
     # Rango del 80 % de la velocidad, con los errores de los bloques de selección; se comprueba en el examen
     err = (sel["y_vel"] - sel[f"{met}|vel"]).groupby([sel["estacion"], sel["hora"]]).quantile([.1, .9]).unstack()
     q = err.reindex(pd.MultiIndex.from_frame(exa[["estacion", "hora"]])).to_numpy() + exa[[f"{met}|vel"]].to_numpy()
@@ -127,7 +117,7 @@ def entrenar():
 
 
 if __name__ == "__main__":
-    accion = {"descargar": descargar, "analizar": analizar, "entrenar": entrenar, "corridas": bajar_corridas}.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    accion = {"descargar": descargar, "analizar": analizar, "entrenar": entrenar}.get(sys.argv[1] if len(sys.argv) > 1 else "")
     if not accion:
-        sys.exit("Uso: descargar | analizar | corridas | entrenar")
+        sys.exit("Uso: descargar | analizar | entrenar")
     correr(accion)

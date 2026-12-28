@@ -4,7 +4,6 @@ name: Validacion historica (REDMET)
 #   formato   = fase 0: revisa el formato de la API, no guarda nada
 #   descargar = fase 1: baja el historico y lo guarda cifrado
 #   analizar  = fase 2: compara pronosticos y estaciones, y envia el resumen al chat personal
-#   corridas  = baja las corridas ECMWF archivadas desde 2024 (dato publico)
 #   entrenar  = ajusta y examina el pronostico calibrado (en validacion)
 #   tendencias = resume por mes y zafra la velocidad y direccion de las estaciones (solo agregados)
 on:
@@ -14,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       orden:
-        description: 'formato, descargar, analizar, corridas, entrenar o tendencias'
+        description: 'formato, descargar, analizar, entrenar o tendencias'
         required: true
         default: 'formato'
 
@@ -72,7 +71,6 @@ jobs:
             formato)   python 0_Formato.py ;;
             descargar) python 7_Validacion_Historica.py descargar ;;
             analizar)  python 7_Validacion_Historica.py analizar ;;
-            corridas)  python 7_Validacion_Historica.py corridas ;;
             entrenar)  python 7_Validacion_Historica.py entrenar ;;
             tendencias) python 9_Tendencias.py ;;
             *) echo "Orden no reconocida"; exit 1 ;;
@@ -84,8 +82,8 @@ jobs:
           if find validacion/datos -type f ! -name '*.csv.enc' ! -name '.gitkeep' | grep -q .; then
             echo "Hay un archivo sin cifrar en validacion/datos: no se guarda nada."; exit 1
           fi
-          mkdir -p validacion/corridas validacion/modelos
-          git add validacion/datos validacion/resultados validacion/corridas validacion/modelos
+          mkdir -p validacion/modelos
+          git add validacion/datos validacion/resultados validacion/modelos
           if git diff --staged --quiet; then echo "Sin cambios que guardar"; exit 0; fi
           git config user.name 'actions-user'
           git config user.email 'action@github.com'

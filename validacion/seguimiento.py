@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 
 import config as c
-import corridas
 import mos
 
 REGISTRO = c.RESULTADOS / "prueba_diaria"        # un archivo por mes
@@ -24,12 +23,11 @@ def pronosticar(hoy, ahora):
     if tit is None:
         print("Calibrado: aún no hay modelo (orden `entrenar`).")
         return None
-    faltan = corridas.actualizar(hoy, maximo=40)
     obs = mos.observado()
     datos = mos.preparar(obs, desde=hoy - pd.Timedelta(days=12))
     r = mos.predecir(tit, datos, hoy)
     if r is None:
-        print(f"Calibrado: Open-Meteo no entregó la corrida de hoy ({len(faltan)} faltan).")
+        print("Calibrado: falta el pronóstico de hoy en main.")
         return None
     r["rlo"], r["rhi"] = (tit["rango"].reindex(pd.MultiIndex.from_frame(r[["estacion", "hora"]])).to_numpy() + r[["vel"]].to_numpy()).T
     asp = mos.cargar("aspirante")
@@ -114,7 +112,7 @@ def revisar_modelo(hoy, obs):
                  else "Se probó una versión nueva del modelo, no mejoró y se mantiene la actual.")
     elif (hoy - tit["hasta"]).days < CICLO:
         return None
-    nuevo = mos.ajustar_final(mos.preparar(obs), tit["metodo"], hoy)
+    nuevo = mos.ajustar_final(mos.preparar(obs), "Estaciones + ECMWF", hoy, tit["bases"])
     nuevo["rango"] = tit["rango"]
     mos.guardar(nuevo, "aspirante")
     if nota:

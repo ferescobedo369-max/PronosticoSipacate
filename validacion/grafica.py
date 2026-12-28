@@ -274,7 +274,7 @@ def examen(tab, mej, conf, met, dias, ruta):
     fig, ax = plt.subplots(2, 2, figsize=(16, 12), dpi=100)
     fig.subplots_adjust(left=.07, right=.97, top=.86, bottom=.07, hspace=.42, wspace=.2)
     fig.text(.03, .965, "PRONÓSTICO CALIBRADO CON LAS ESTACIONES · Examen", fontsize=21, weight="bold", va="center")
-    fig.text(.03, .93, f"{dias} días desde jul-2026 que el modelo no usó para aprender · 9:00–17:00 · pronóstico a 3 días · en validación, uso interno",
+    fig.text(.03, .93, f"{dias} días de nov-dic 2026 que el modelo no usó para aprender · 9:00–17:00 · pronóstico a 3 días · en validación, uso interno",
              fontsize=13, color=GRIS, va="center")
     orden = ["ECMWF original", "Persistencia", "Climatología", met]
     et = ["ECMWF\noriginal", "Repetir\nel día de ayer", "Promedio\nhistórico", "Calibrado"]
