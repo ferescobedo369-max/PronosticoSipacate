@@ -4,6 +4,7 @@ name: Validacion historica (REDMET)
 #   formato   = fase 0: revisa el formato de la API, no guarda nada
 #   descargar = fase 1: baja el historico y lo guarda cifrado
 #   analizar  = fase 2: compara pronosticos y estaciones, y envia el resumen al chat personal
+#   pruebas   = pruebas estadisticas del pronostico calibrado (solo agregados)
 #   entrenar  = ajusta y examina el pronostico calibrado (en validacion)
 #   tendencias = resume por mes y zafra la velocidad y direccion de las estaciones (solo agregados)
 on:
@@ -71,6 +72,7 @@ jobs:
             formato)   python 0_Formato.py ;;
             descargar) python 7_Validacion_Historica.py descargar ;;
             analizar)  python 7_Validacion_Historica.py analizar ;;
+            pruebas)   python 10_Pruebas_Estadisticas.py ;;
             entrenar)  python 7_Validacion_Historica.py entrenar ;;
             tendencias) python 9_Tendencias.py ;;
             *) echo "Orden no reconocida"; exit 1 ;;

@@ -311,3 +311,54 @@ def examen(tab, mej, conf, met, dias, ruta):
         q.set_axisbelow(True)
     fig.savefig(ruta)
     plt.close(fig)
+
+
+def pruebas(t, w, sem, f, g, cal, ruta):
+    """Resumen gráfico de las pruebas: dispersión, errores por semana y significancia."""
+    fig = plt.figure(figsize=(16, 13), dpi=100)
+    gs = fig.add_gridspec(2, 2, left=.07, right=.97, top=.86, bottom=.06, hspace=.38, wspace=.2)
+    fig.text(.03, .965, "PRUEBAS ESTADÍSTICAS · Pronóstico calibrado", fontsize=21, weight="bold", va="center")
+    fig.text(.03, .933, f"{len(w)} días de nov-dic 2026 que el modelo no usó para aprender · 9:00–17:00 · 3 estaciones · uso interno",
+             fontsize=13, color=GRIS, va="center")
+    for i, (n, nom) in enumerate((("ECMWF original", "ECMWF original"), (cal, "Calibrado"))):
+        a = fig.add_subplot(gs[0, i])
+        mx = float(np.nanpercentile(np.r_[t["y_vel"], t["ECMWF original|vel"]], 99.8))
+        a.hexbin(t[f"{n}|vel"], t["y_vel"], gridsize=32, extent=(0, mx, 0, mx), cmap="Greys" if i == 0 else "Greens", mincnt=1, bins="log")
+        a.plot([0, mx], [0, mx], color=ROJO, lw=1.5, ls="--")
+        q = g[(g["metodo"] == n) & (g["estacion"] == "Todas")].iloc[0]
+        a.text(.03, .96, f"r = {q['r']:.2f}\nNSE = {q['NSE']:.2f}\nKGE = {q['KGE']:.2f}\nRMSE = {q['RMSE']:.1f} km/h", transform=a.transAxes, va="top",
+               fontsize=13, bbox={"fc": "white", "ec": "#d5dae0"})
+        a.set(xlim=(0, mx), ylim=(0, mx))
+        a.set_xlabel("Velocidad pronosticada (km/h)", color=GRIS)
+        a.set_ylabel("Velocidad medida (km/h)", color=GRIS)
+        _titulo(a, f"Velocidad: {nom}", "Ideal: sobre la línea roja")
+    a = fig.add_subplot(gs[1, 0])
+    for n, col, nom in (("ECMWF original", "#7d8791", "ECMWF original"), ("Climatología", "#f2a03d", "Promedio histórico"), (cal, VERDE, "Calibrado")):
+        a.plot(range(1, len(sem) + 1), sem[n], "-o", color=col, lw=2.5 if n == cal else 2, ms=8, label=nom)
+    a.set_ylim(0, sem.to_numpy().max() * 1.25)
+    a.set_xticks(range(1, len(sem) + 1))
+    a.set_xlabel("Semana del examen", color=GRIS)
+    a.set_ylabel("km/h", color=GRIS)
+    a.legend(frameon=False, ncol=3, loc="upper left")
+    _titulo(a, "Error conjunto por semana", "Menos es mejor")
+    a = fig.add_subplot(gs[1, 1])
+    a.axis("off")
+    _titulo(a, "¿La diferencia es real o casualidad?")
+    a.text(0, .93, "Prueba de Diebold-Mariano, valor p corregido (Holm). Menor a 0.05 = real", fontsize=11.5, color=GRIS, transform=a.transAxes)
+    med = ["Conjunto", "Dirección", "Velocidad", "Probabilidad"]
+    for j, k in enumerate(med):
+        a.text(.42 + j * .165, .82, k, fontsize=11.5, weight="bold", ha="center", transform=a.transAxes)
+    for i, (b, nom) in enumerate((("ECMWF original", "Contra ECMWF original"), ("Climatología", "Contra promedio histórico"),
+                                  ("Persistencia", "Contra repetir ayer"), ("Solo estaciones", "Contra solo estaciones"))):
+        y = .68 - i * .17
+        a.text(0, y, nom, fontsize=12, va="center", transform=a.transAxes)
+        for j, k in enumerate(med):
+            r = f[(f["contra"] == b) & (f["medida"] == k)].iloc[0]
+            col = {"mejor": "#d8efe1", "peor": "#f7d9d8"}.get(r["significativo"], "#eceff2")
+            a.add_patch(plt.Rectangle((.345 + j * .165, y - .065), .15, .13, fc=col, ec="none", transform=a.transAxes))
+            a.text(.42 + j * .165, y, ("<0.001" if r["p_Holm"] < .001 else f"{r['p_Holm']:.3f}") + "\n" + r["significativo"], fontsize=10.5, ha="center",
+                   va="center", transform=a.transAxes)
+    for q in fig.axes[:3]:
+        q.tick_params(length=0)
+    fig.savefig(ruta)
+    plt.close(fig)
