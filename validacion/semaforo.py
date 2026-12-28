@@ -67,3 +67,121 @@ def hora_inicio(p):
         if h <= 15 and (p[p.index >= h] >= P_INICIO).all():
             return h
     return None
+
+
+# ---------- Uso diario ----------
+R_ALTO = .40
+ETIQUETA = {12: "11:30", 13: "12:30", 14: "13:30", 15: "14:30"}      # la hora h empieza media hora antes
+
+
+def clasificar(inicios, riesgos, alerta_icc=False):
+    """inicios y riesgos: {estación: valor}. Devuelve verde, amarillo o rojo."""
+    altos = sum(r is not None and r >= R_ALTO for r in riesgos.values())
+    if alerta_icc or altos >= 2 or sum(i is None for i in inicios.values()) >= 2:
+        return "rojo"
+    return "amarillo" if altos or any(i is None or i > 12 for i in inicios.values()) else "verde"
+
+
+def riesgo_de_hoy(cal, dia):
+    """Riesgo por estación con las señales de esta mañana. {} si aún no hay modelo de riesgo."""
+    import metricas
+    mod = mos.cargar("riesgo")
+    p = cal["pred"][(cal["pred"]["corrida"] == dia) & (cal["pred"]["lead"] == 0)]
+    if mod is None or p.empty:
+        return {}
+    t = []
+    for e, g in p.groupby("estacion"):
+        q = cal["datos"][e]
+        q = q[(q["corrida"] == dia) & (q["lead"] == 0)].reset_index(drop=True)
+        b = cal["titular"]["bases"][e].predict(q).add_prefix("Solo estaciones|").assign(fecha=q["fecha"])
+        g = g.rename(columns={k: f"{CAL}|{k}" for k in ("u", "v", "vel", "p")}).assign(**{"ECMWF original|u": g["u10"], "ECMWF original|v": g["v10"]})
+        t.append(g.merge(b, on="fecha"))
+    r = tabla_dia(pd.concat(t, ignore_index=True), cal["datos"])
+    ayer, f = dia - pd.Timedelta(days=1), metricas.pronostico((dia - pd.Timedelta(days=1)))
+    r["err_ayer"] = np.nan
+    if f is not None:
+        f = f.set_axis(f.index.tz_localize(None))["dir"].reindex(pd.date_range(ayer + pd.Timedelta(hours=12), periods=5, freq="h"))
+        r["err_ayer"] = [dif(f, cal["obs"][e]["dir"].reindex(f.index)).mean() for e in r["estacion"]]
+    return dict(zip(r["estacion"], mod.predict(r)))
+
+
+def atipicas(cal, dia, alerta):
+    """Condiciones fuera de lo normal, comparadas con todos los pronósticos guardados."""
+    import corridas
+    f = corridas.leer()
+    f["lead"] = (f["fecha"].dt.normalize() - f["corrida"]).dt.days
+    f = f[f["fecha"].dt.hour.isin(HORAS)]
+    hoy = f[(f["fecha"].dt.normalize() == dia) & (f["corrida"] == cal["pred"]["corrida"].max())]
+    r = []
+    if alerta:
+        r.append("alerta de frente frío emitida por el ICC")
+    if hoy.empty:
+        return r
+    h = f[f["lead"] == 0].groupby("corrida")[["raf", "vel10"]].max()
+    if hoy["raf"].max() > h["raf"].quantile(.95):
+        r.append(f"ráfagas de hasta {hoy['raf'].max():.0f} km/h, más altas de lo normal")
+    if "lluvia" in hoy and hoy["lluvia"].sum() >= .5:
+        r.append(f"lluvia pronosticada en la ventana ({hoy['lluvia'].sum():.0f} mm)")
+    p = cal["pred"][cal["pred"]["fecha"].dt.normalize().eq(dia) & cal["pred"]["hora"].isin(HORAS)]
+    sur = (p.groupby("hora")["v"].mean() < 0).sum()
+    if sur >= 2:
+        r.append(f"viento hacia el Pacífico durante {sur} h de la ventana")
+    if p["vel"].max() > 20:
+        r.append(f"viento medio de hasta {p['vel'].max():.0f} km/h")
+    o = pd.concat([x["v"].reindex(pd.date_range(dia - pd.Timedelta(days=1) + pd.Timedelta(hours=12), periods=5, freq="h")) for x in cal["obs"].values()], axis=1)
+    if (o < 0).sum().max() >= 2:
+        r.append("ayer la brisa entró tarde")
+    return r
+
+
+def alerta_icc():
+    """¿El ICC emitió una alerta de frente frío? Se usa la misma función del mensaje diario de main (solo lectura)."""
+    import importlib.util
+    import config as c
+    p = c.PRONOSTICOS.parent / "6_Alertas_Telegram.py"
+    if not p.exists():
+        return None
+    try:
+        s = importlib.util.spec_from_file_location("alertas_main", p)
+        m = importlib.util.module_from_spec(s)
+        s.loader.exec_module(m)
+        return m.estado_frente_icc()
+    except Exception as e:
+        print(f"No se pudo revisar la alerta del ICC ({type(e).__name__}).")
+        return None
+
+
+def decidir(cal, dia, nombres):
+    """Semáforo y recomendación para `dia`."""
+    p = cal["pred"][cal["pred"]["fecha"].dt.normalize().eq(dia) & cal["pred"]["hora"].isin(HORAS)]
+    if p.empty:
+        return None
+    ini = {e: hora_inicio(g.set_index("hora")["p"]) for e, g in p.groupby("estacion")}
+    es_hoy = dia == p["corrida"].iloc[0]
+    rie = riesgo_de_hoy(cal, dia) if es_hoy else {}
+    icc = alerta_icc() if es_hoy else None
+    raras = atipicas(cal, dia, icc)
+    col = clasificar(ini, rie, bool(icc))
+    alto = [nombres[e] for e in ini if rie.get(e, 0) >= R_ALTO]
+    tarde = {}
+    for e, i in ini.items():
+        if i != 12:
+            tarde.setdefault(i, []).append(nombres[e])
+    y = lambda v: v[0] if len(v) == 1 else ", ".join(v[:-1]) + " y " + v[-1]
+    if icc:
+        tit, txt = "NO QUEMAR: ALERTA VIGENTE DEL ICC", "Seguir el protocolo y suspender las quemas hasta que el ICC levante la alerta."
+    elif col == "rojo":
+        tit = "LOS PRONÓSTICOS NO PEGAN CON EL HORARIO"
+        txt = ("No iniciar a las 11:30. Encender solo cuando la estación marque viento hacia tierra adentro en 3 lecturas seguidas "
+               "(30 min). Si a las 14:00 no ha cambiado, suspender.")
+    elif col == "amarillo":
+        tit = "EL HORARIO COINCIDE EN PARTE"
+        x = [f"{y(v)}: iniciar a las {ETIQUETA[i]}" if i else f"{y(v)}: no quemar" for i, v in sorted(tarde.items(), key=lambda q: q[0] or 99)]
+        txt = ("; ".join(x) + ". En el resto, mantener 11:30–16:00." if x else "Mantener 11:30–16:00.")
+        if alto:
+            txt += f" En {y(alto)}, confirmar el viento en la estación antes de encender."
+    else:
+        tit, txt = "EL HORARIO COINCIDE: 11:30–16:00", "Mantener el horario establecido."
+    pr = " · ".join(f"{nombres[e]} {100 * g['p'].iloc[0]:.0f} %" for e, g in p.sort_values("hora").groupby("estacion", sort=False))
+    return {"color": col, "titulo": tit, "texto": txt, "zonas": f"Probabilidad favorable al inicio: {pr}." +
+            (f" Atípico: {'; '.join(raras)}." if raras else ""), "raras": raras}

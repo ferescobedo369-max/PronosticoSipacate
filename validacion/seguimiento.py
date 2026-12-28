@@ -32,7 +32,7 @@ def pronosticar(hoy, ahora):
     r["rlo"], r["rhi"] = (tit["rango"].reindex(pd.MultiIndex.from_frame(r[["estacion", "hora"]])).to_numpy() + r[["vel"]].to_numpy()).T
     asp = mos.cargar("aspirante")
     registrar(r, obs, asp, datos, hoy, ahora)
-    return {"pred": r, "obs": obs, "titular": tit, "aspirante": asp}
+    return {"pred": r, "obs": obs, "datos": datos, "titular": tit, "aspirante": asp}
 
 
 def registrar(r, obs, asp, datos, hoy, ahora):

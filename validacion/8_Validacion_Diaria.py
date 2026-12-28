@@ -15,6 +15,7 @@ import metricas as m
 import mos
 import redmet
 import seguimiento
+import semaforo
 import telegram
 from seguro import correr
 
@@ -60,6 +61,8 @@ def preparar(ahora, series, recientes, prob, tabla, cal=None):
     rel = interpretacion.relacion(eval_t, dia_eval, recientes, corridas[0], ahora)
     d = dias[k_dec]
     dec = interpretacion.decidir(corridas[0] if pc is None else pc, d["prob"], d["dia"], rel["nivel"], d["desacuerdo"], pc is not None)
+    if cal:        # semáforo: ¿el horario establecido coincide con lo calibrado?
+        dec = semaforo.decidir(cal, d["dia"].tz_localize(None), {e: i["nombre"] for e, i in c.ESTACIONES.items()}) or dec
     return {"ahora": ahora, "hoy": hoy, "corridas": corridas, "series": series, "prob": prob, "dias": dias,
             "dia_eval": dia_eval, "eval_t": eval_t, "resumen": m.resumen(tabla), "relacion": rel,
             "decision": dec, "dia_dec": d["dia"], "cal": pc,
@@ -75,11 +78,14 @@ def marcador(e):
 
 
 def pie(x):
-    icono = {"verde": "✅", "amarillo": "⚠️", "rojo": "⛔", "gris": "❔"}[x["decision"]["color"]]
+    icono = {"verde": "🟢", "amarillo": "🟡", "rojo": "🔴", "gris": "❔"}[x["decision"]["color"]]
     r, d = x["relacion"], x["decision"]
+    raras = d.get("raras") or []
+    zonas = d["zonas"].split(" Atípico:")[0]
     return "\n".join([f"VALIDACIÓN {x['ahora']:%d/%m/%Y %H:%M} · uso interno", "",
-                      f"📊 ¿Hay relación? {r['nivel']}", r["texto"], "",
-                      f"{icono} Decisión para el {grafica.fecha(x['dia_dec']).lower()}: {d['titulo']}", d["texto"], d["zonas"], *marcador(x["marcador"]), "",
+                      f"{icono} {grafica.fecha(x['dia_dec'])}: {d['titulo']}", f"👉 {d['texto']}", zonas,
+                      *([f"⚠️ Condiciones atípicas: {'; '.join(raras)}."] if raras else []), "",
+                      f"📊 ¿El ECMWF coincidió con las estaciones? {r['nivel']}. {r['texto']}", *marcador(x["marcador"]), "",
                       interpretacion.AVISO])
 
 

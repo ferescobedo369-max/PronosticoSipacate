@@ -49,6 +49,24 @@ def main():
     print("Fechas con más horas no favorables:", d["malas"].sort_values(ascending=False).head(10).astype(int).rename(lambda z: f"{z:%d/%m}").to_dict())
     print("Riesgo de esas fechas:", d.loc[d["malas"].sort_values(ascending=False).head(10).index, "riesgo"].round(2).tolist())
 
+    # semáforo por día, tal como sale en el mensaje
+    s.P_INICIO = .80
+    f = []
+    for d0, g in h.groupby("corrida"):
+        ini = {e: s.hora_inicio(q.set_index("hora")[f"{s.CAL}|p"]) for e, q in g.groupby("estacion")}
+        rie = x[x["corrida"] == d0].set_index("estacion")["riesgo"].to_dict()
+        m = g["y_fav"] == 0
+        us = g["hora"] >= g["estacion"].map(lambda e: ini[e] or 99)
+        f.append({"color": s.clasificar(ini, rie), "malas": m.sum(), "malas_siguiendo": (m & us).sum(), "buenas": (~m).sum(), "buenas_siguiendo": (~m & us).sum(),
+                  "dia_con_malas": m.any(), "fecha": f"{d0:%d/%m}"})
+    f = pd.DataFrame(f)
+    print("SEMÁFORO"); print(f.groupby("color").agg(dias=("malas", "size"), con_horas_malas=("dia_con_malas", "sum"), malas=("malas", "sum"),
+          malas_siguiendo=("malas_siguiendo", "sum"), buenas=("buenas", "sum"), buenas_siguiendo=("buenas_siguiendo", "sum")).to_string())
+    print("Rojos:", f.loc[f["color"] == "rojo", "fecha"].tolist())
+    f.drop(columns="fecha").groupby("color").sum().to_csv(c.RESULTADOS / "semaforo_evaluacion.csv")
+    mos.guardar(s.Riesgo().fit(r), "riesgo")
+    print("Modelo de riesgo guardado.")
+
 
 if __name__ == "__main__":
     correr(main)

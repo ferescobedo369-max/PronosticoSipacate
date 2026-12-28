@@ -23,7 +23,8 @@ def leer(desde=None):
             continue
         d = pd.read_csv(p)
         t = pd.DatetimeIndex(pd.to_datetime(d["date"], utc=True)).tz_convert(c.TZ).tz_localize(None)
-        x = pd.DataFrame({"fecha": t, "corrida": dia, "raf": d["wind_gusts_10m_mean"], "temp": d["temperature_2m_mean"]})
+        x = pd.DataFrame({"fecha": t, "corrida": dia, "raf": d["wind_gusts_10m_mean"], "temp": d["temperature_2m_mean"],
+                          "lluvia": d["rain_mean"]})
         for h in ("10", "100"):
             x[f"vel{h}"] = d[f"wind_speed_{h}m_mean"]
             x[f"u{h}"], x[f"v{h}"] = _uv(d[f"wind_speed_{h}m_mean"], d[f"wind_direction_{h}m_mean"])
