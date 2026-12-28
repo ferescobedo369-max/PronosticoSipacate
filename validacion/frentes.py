@@ -1,4 +1,9 @@
 """¿Hay frente frío o se aproxima? Junta NOAA, INSIVUMEH y el ensamble ECMWF, y lo cruza con el calibrado.
+
+NOAA: el texto «Tropical Weather Discussion» está en pausa del 1-dic-2026 a mayo de 2027. En su lugar se usan
+las posiciones codificadas de los frentes (WPC, CODSUS), que permiten medir la distancia a Sipacate, y los
+boletines marinos del Golfo y el Caribe (OFFNT4 y OFFNT3).
+
 Reutiliza las funciones de la rama validacion-frentes (solo lectura). Toda fuente vencida se descarta y se avisa:
 una fuente que no se pudo leer nunca cuenta como «no hay frente»."""
 import importlib.util
@@ -7,6 +12,7 @@ import os
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 import config as c
@@ -17,7 +23,7 @@ INSIV_FUERTE = ["frente frío", "frente frio", "empuje de aire frío", "empuje d
                 "nortes", "norte fuerte", "norte moderado a fuerte"]
 NIEGA = r"\b(no se (espera|prev[eé]|pronostica)|sin (frente|presencia)|se disip[aó]|fuera del pa[ií]s)"
 MES_EN = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
-TITULO = {"hay": "🔴 HAY FRENTE FRÍO", "aprox": "🟠 SE APROXIMA UN FRENTE FRÍO", "vigilar": "🟡 FRENTE LEJOS: DAR SEGUIMIENTO",
+TITULO = {"hay": "🔴 HAY FRENTE FRÍO", "aprox": "🟠 FRENTE FRÍO CERCA: PUEDE APROXIMARSE", "vigilar": "🟡 FRENTE LEJOS: DAR SEGUIMIENTO",
           "no": "🟢 SIN FRENTE FRÍO", "sin": "❔ NO SE PUDO CONFIRMAR SI HAY FRENTE FRÍO"}
 ACCION = {"hay": "Revisa los mapas y manda boletín.", "aprox": "Revisa los mapas y ten listo el boletín.",
           "vigilar": "Todavía no es para boletín. Revisar de nuevo mañana.", "no": "No hace falta boletín por frente frío.",
@@ -33,42 +39,88 @@ def _modulo():
 
 
 def fecha_noaa(txt):
-    """'0015 UTC Tue Dec 01 2026' → fecha en hora de Guatemala."""
-    m = re.search(r"\b(\d{4}) UTC \w{3} (\w{3}) (\d{1,2}) (20\d\d)", txt)
-    if not m or m.group(2) not in MES_EN:
+    """'1028 PM EST Sun Dec 27 2026' → hora de Guatemala."""
+    m = re.search(r"\b(\d{1,2}?)(\d{2}) (AM|PM) (EST|EDT|CST|CDT|AST) \w{3} (\w{3}) (\d{1,2}) (20\d\d)", txt, re.I)
+    if not m or m.group(5).title() not in MES_EN:
         return None
-    h, mes, d, a = m.groups()
-    return pd.Timestamp(int(a), MES_EN[mes], int(d), int(h[:2]), int(h[2:]), tz="UTC").tz_convert(c.TZ)
+    h, mi, ap, z, mes, d, a = m.groups()
+    dif = {"EST": 5, "EDT": 4, "CST": 6, "CDT": 5, "AST": 4}[z.upper()]
+    t = pd.Timestamp(int(a), MES_EN[mes.title()], int(d), int(h) % 12 + (12 if ap.upper() == "PM" else 0), int(mi), tz="UTC")
+    return (t + pd.Timedelta(hours=dif)).tz_convert(c.TZ)
+
+
+URL_FRENTES = ["https://www.wpc.ncep.noaa.gov/discussions/codsus"]
+URL_MARINOS = {"Golfo de México": ["https://www.nhc.noaa.gov/text/MIAOFFNT4.shtml", "https://tgftp.nws.noaa.gov/data/raw/fz/fznt24.knhc.off.nt4.txt"],
+               "Caribe": ["https://www.nhc.noaa.gov/text/MIAOFFNT3.shtml", "https://tgftp.nws.noaa.gov/data/raw/fz/fznt23.knhc.off.nt3.txt"]}
+SIPACATE = (13.92, 91.15)          # latitud norte y longitud oeste
+KM_ENCIMA, KM_CERCA, KM_LEJOS = 250, 900, 1800
+
+
+def frentes_codificados(txt):
+    """[(tipo, [(lat, lon oeste), …])]. Código: 2 cifras de latitud y 2 o 3 de longitud."""
+    t = re.split(r"\bVALID\b", txt, maxsplit=1)[-1]
+    res = []
+    for m in re.finditer(r"\b(COLD|STNRY|WARM|OCFNT|TROF|HIGHS|LOWS)\b((?:\s+(?:WK|MDT|STG|\d{4,5}))+)", t):
+        p = [(int(x[:2]), int(x[2:])) for x in re.findall(r"\d{4,5}", m.group(2))]
+        if m.group(1) in ("COLD", "STNRY", "OCFNT") and p:
+            res.append((m.group(1), p))
+    return res
+
+
+def km(a, b):
+    la, lo, lb, lp = np.deg2rad([a[0], a[1], b[0], b[1]])
+    q = np.sin((lb - la) / 2) ** 2 + np.cos(la) * np.cos(lb) * np.sin((lp - lo) / 2) ** 2
+    return 12742 * np.arcsin(np.sqrt(q))
+
+
+def distancia(fr):
+    """Kilómetros de Sipacate al frente más cercano (siguiendo la línea entre puntos)."""
+    d = [km(SIPACATE, (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k))
+         for _, p in fr for a, b in zip(p, p[1:] or p) for k in np.linspace(0, 1, 11)]
+    return float(min(d)) if d else None
 
 
 def leer_noaa(f, ahora):
-    """Frases vigentes sobre frentes. Prueba todas las direcciones y se queda con la emisión más reciente."""
-    r = {"cerca": [], "lejos": [], "tehuantepec": False, "fecha": None, "vigente": False}
-    for zona, urls in f.URLS_TWD.items():
-        op = []
-        for u in urls:
-            t, _ = f.leer_twd([u])
-            d = fecha_noaa(t) if t else None
-            print(f"NOAA {zona}: {u.split('/')[2]} emitido {d:%d/%m/%Y %H:%M}" if d is not None else f"NOAA {zona}: {u.split('/')[2]} sin fecha o sin respuesta")
-            if d is not None:
-                op.append((d, t))
-        if not op:
+    """Distancia al frente y frases de los boletines marinos. Lo vencido se descarta."""
+    r = {"km": None, "frases": [], "temporal": [], "fecha": None, "vigente": False}
+    t, _ = f.leer_twd(URL_FRENTES)
+    d = fecha_noaa(re.sub(r"<[^>]+>", " ", t)) if t else None
+    print("NOAA frentes codificados:", "sin respuesta" if d is None else f"emitido {d:%d/%m/%Y %H:%M}")
+    if d is not None:
+        r["fecha"], r["vigente"] = d, (ahora - d).total_seconds() / 3600 <= HORAS_VIGENCIA_NOAA
+        fr = frentes_codificados(re.sub(r"<[^>]+>", " ", t))
+        r["vigente"] &= len(fr) >= 3                 # si cambiara el formato, no se da por leído
+        if r["vigente"]:
+            r["km"] = distancia(fr)
+    for zona, urls in URL_MARINOS.items():
+        t, _ = f.leer_twd(urls)
+        d = fecha_noaa(t) if t else None
+        print(f"NOAA {zona}:", "sin respuesta" if d is None else f"emitido {d:%d/%m/%Y %H:%M}")
+        if d is None or (ahora - d).total_seconds() / 3600 > HORAS_VIGENCIA_NOAA:
             continue
-        d, t = max(op, key=lambda x: x[0])
-        r["fecha"] = max(filter(None, [r["fecha"], d]))
-        if (ahora - d).total_seconds() / 3600 > HORAS_VIGENCIA_NOAA:
-            continue
-        if zona.startswith("Atl"):
-            r["vigente"] = True
-        for x in f.frases_frente(t):
-            y = x.lower()
-            if "gulf of california" in y or "special features" in y:
-                continue
-            if "tehuantepec" in y and re.search(r"gale|strong|storm", y):
-                r["tehuantepec"] = True
-            if re.search(r"(cold|stationary|stalled) front|frontal boundary", y):
-                r["cerca" if any(z in y for z in f.ZONAS_CERCA) else "lejos"].append(f.resumen_es(x))
+        m = re.search(r"\.SYNOPSIS\.\.\.(.+?)\$\$", t, re.S)
+        s = re.sub(r"\s+", " ", m.group(1)) if m else ""
+        r["frases"] += [f.resumen_es(x) for x in re.split(r"(?<=[.!?])\s+", s) if re.search(r"(cold|stationary) front", x, re.I)][:2]
+        if re.search(r"gale", s, re.I):
+            r["temporal"].append(zona)
     return r
+
+
+HISTORIAL = c.RESULTADOS / "frentes.csv"
+
+
+def tendencia(d, ahora):
+    """Compara con la distancia de la revisión de ayer y guarda la de hoy."""
+    v = pd.read_csv(HISTORIAL) if HISTORIAL.exists() else pd.DataFrame(columns=["dia", "km"])
+    ay = v.loc[v["dia"] == f"{ahora - pd.Timedelta(days=1):%Y-%m-%d}", "km"]
+    if d is not None:
+        n = pd.DataFrame([{"dia": f"{ahora:%Y-%m-%d}", "km": round(d)}])
+        v = v[v["dia"] != n["dia"][0]]
+        (pd.concat([v, n]) if len(v) else n).to_csv(HISTORIAL, index=False)
+    if d is None or ay.empty or np.isnan(ay.iloc[0]):
+        return ""
+    q = d - ay.iloc[0]
+    return f" Ayer estaba a {ay.iloc[0]:.0f} km: " + ("se acerca." if q < -100 else "se aleja." if q > 100 else "casi no se ha movido.")
 
 
 def leer_insivumeh(f, ahora):
@@ -93,14 +145,33 @@ def leer_insivumeh(f, ahora):
 
 def clasificar(noaa, ins, prob, prob_hoy):
     """Regla de estado. prob: % del ensamble a 5 días (None si no hay)."""
-    p, p0 = prob or 0, prob_hoy or 0
-    if (ins["frases"] and (noaa["cerca"] or p0 >= 50)) or p0 >= 90:
+    p, p0, d = prob or 0, prob_hoy or 0, noaa["km"] if noaa["km"] is not None else 1e9
+    if d <= KM_ENCIMA or p0 >= 90 or (ins["frases"] and (d <= KM_CERCA or p0 >= 50)):
         return "hay"
-    if ins["frases"] or noaa["cerca"] or p >= 40:
+    if ins["frases"] or d <= KM_CERCA or p >= 40:
         return "aprox"
     if not (noaa["vigente"] and ins["vigente"]):
         return "sin"
-    return "vigilar" if noaa["lejos"] or p >= 10 else "no"
+    return "vigilar" if d <= KM_LEJOS or p >= 10 else "no"
+
+
+def mapa(f, ruta):
+    """Mapa de la NOAA ampliado a Centroamérica y el Golfo, con Sipacate marcado."""
+    from PIL import Image, ImageDraw, ImageFont
+    if not f.descargar_imagen(f.URL_MAPA_NOAA, str(ruta)):
+        return False
+    im = Image.open(ruta).convert("RGB")
+    if im.size == (2448, 1584):                      # si cambiara el tamaño, se manda completo
+        x0, y0, k = 900, 500, 2.6
+        im = im.crop((x0, y0, 1420, 930)).resize((1352, 1118), Image.LANCZOS)
+        x, y = (1095 - x0) * k, (835 - y0) * k
+        d = ImageDraw.Draw(im)
+        d.ellipse((x - 11, y - 11, x + 11, y + 11), fill="#d1403f", outline="white", width=3)
+        from matplotlib import font_manager
+        ft = ImageFont.truetype(font_manager.findfont("DejaVu Sans:bold"), 26)
+        d.text((x - 20, y + 16), "Sipacate", font=ft, fill="#d1403f", anchor="rt", stroke_width=4, stroke_fill="white")
+        im.save(ruta)
+    return True
 
 
 def revisar(ahora, carpeta):
@@ -111,7 +182,7 @@ def revisar(ahora, carpeta):
     except Exception as e:
         print(f"Frentes: no se pudo cargar el módulo ({type(e).__name__}).")
         return r
-    noaa = {"cerca": [], "lejos": [], "tehuantepec": False, "fecha": None, "vigente": False}
+    noaa = {"km": None, "frases": [], "temporal": [], "fecha": None, "vigente": False}
     ins, pr = {"frases": [], "vigente": False, "fecha": None}, None
     for n, k in (("NOAA", lambda: leer_noaa(f, ahora)), ("INSIVUMEH", lambda: leer_insivumeh(f, ahora)),
                  ("ensamble", lambda: f.probabilidad_frente([c.PUNTO], ahora.normalize()))):
@@ -131,16 +202,21 @@ def revisar(ahora, carpeta):
     fe = lambda d: "sin fecha" if d is None else f"{d:%d/%m/%Y}"
     s = r["fuentes"]
     if not noaa["vigente"]:
-        s.append(f"NOAA: el texto no está al día ({fe(noaa['fecha'])}); guíate por el mapa.")
+        s.append(f"NOAA: la posición de los frentes no está al día ({fe(noaa['fecha'])}); guíate por el mapa.")
     else:
-        s.append("NOAA: " + (noaa["cerca"][0] + "." if noaa["cerca"] else noaa["lejos"][0] + ", lejos de Guatemala." if noaa["lejos"]
-                             else "no menciona frentes en la región.") + (" Norte fuerte en Tehuantepec." if noaa["tehuantepec"] else ""))
+        d = noaa["km"]
+        s.append("NOAA: " + (f"frente más cercano a unos {round(d, -1):.0f} km de Sipacate." + tendencia(d, ahora) if d is not None and d <= KM_LEJOS
+                             else "sin frentes a menos de 1,800 km." + (tendencia(d, ahora) and "")))
+    if noaa["frases"]:
+        s.append("NOAA, boletín marino: " + noaa["frases"][0] + "." + (f" Viento de temporal en: {', '.join(noaa['temporal'])}." if noaa["temporal"] else ""))
+    r["prob"], r["insiv"], r["km"] = total, bool(ins["frases"]), noaa["km"]
     s.append(f"INSIVUMEH ({fe(ins['fecha'])}): " + (f"«{ins['frases'][0]}»" if ins["frases"] else "no menciona frente ni aire frío." if ins["vigente"]
                                                    else "el pronóstico no está al día o no se pudo leer."))
     s.append("Modelo ECMWF: " + ("sin dato." if total is None else f"{total:.0f} % de probabilidad de que llegue a Sipacate en 5 días."))
     m = Path(carpeta) / "noaa.png"
-    if f.descargar_imagen(f.URL_MAPA_NOAA, str(m)):
-        r["imagenes"].append((m, "NOAA · Mapa de superficie más reciente. Frente frío = línea azul con triángulos."))
+    if mapa(f, m):
+        r["imagenes"].append((m, "NOAA · Mapa de superficie más reciente, ampliado. Frente frío = línea azul con triángulos; estacionario = azul y rojo. "
+                                 f"El punto de Sipacate lo agregamos nosotros.\nOriginal: {f.URL_MAPA_NOAA}"))
     g = Path(carpeta) / "insivumeh.png"
     if 7 <= ahora.hour < 17 and f.descargar_imagen(f.URL_SAT_INSIVUMEH, str(g)):
         r["imagenes"].append((g, f"INSIVUMEH · Satélite de Guatemala, color verdadero.\nPronóstico oficial: {f.URL_PRONOSTICO_INSIVUMEH}"))
@@ -178,7 +254,10 @@ def cambio_direccion(cal, dia, nombres):
 
 def mensaje(fr, ahora, fecha_txt, efecto):
     e = fr["estado"]
-    return "\n".join([TITULO[e], f"{fecha_txt} · {ahora:%d/%m/%Y %H:%M} · uso interno", f"👉 {ACCION[e]}", "", *[f"• {x}" for x in fr["fuentes"]], "",
+    acc = ACCION[e]
+    if e == "aprox" and not fr.get("insiv") and fr.get("prob") is not None and fr["prob"] < 10:
+        acc = "Revisa los mapas. Está cerca, pero el modelo no lo ve llegando a Sipacate y el INSIVUMEH no lo menciona: por ahora, solo seguimiento."
+    return "\n".join([TITULO[e], f"{fecha_txt} · {ahora:%d/%m/%Y %H:%M} · uso interno", f"👉 {acc}", "", *[f"• {x}" for x in fr["fuentes"]], "",
                       "Favorable = hacia tierra adentro (norte). No favorable = hacia el Pacífico (sur).", *efecto,
                       *(["", "Con frente frío el calibrado puede fallar más: aún no se ha probado con uno real. Revisa las estaciones antes de encender."]
                         if e in ("hay", "aprox") else [])])
