@@ -92,6 +92,8 @@ def leer_noaa(f, ahora):
         r["vigente"] &= len(fr) >= 3                 # si cambiara el formato, no se da por leído
         if r["vigente"]:
             r["km"] = distancia(fr)
+            # las coordenadas suelen cortarse cerca de 18° N aunque el mapa dibuje el frente más al sur
+            r["corta"] = r["km"] is not None and any(min(q[0] for q in p) <= 19 and distancia([(k, p)]) <= r["km"] + 1 for k, p in fr)
     for zona, urls in URL_MARINOS.items():
         t, _ = f.leer_twd(urls)
         d = fecha_noaa(t) if t else None
@@ -205,7 +207,7 @@ def revisar(ahora, carpeta):
         s.append(f"NOAA: la posición de los frentes no está al día ({fe(noaa['fecha'])}); guíate por el mapa.")
     else:
         d = noaa["km"]
-        s.append("NOAA: " + (f"frente más cercano a unos {round(d, -1):.0f} km de Sipacate." + tendencia(d, ahora) if d is not None and d <= KM_LEJOS
+        s.append("NOAA: " + (f"frente más cercano a unos {round(d, -1):.0f} km de Sipacate" + (" o menos (el mapa puede dibujarlo más al sur)." if noaa.get("corta") else ".") + tendencia(d, ahora) if d is not None and d <= KM_LEJOS
                              else "sin frentes a menos de 1,800 km." + (tendencia(d, ahora) and "")))
     if noaa["frases"]:
         s.append("NOAA, boletín marino: " + noaa["frases"][0] + "." + (f" Viento de temporal en: {', '.join(noaa['temporal'])}." if noaa["temporal"] else ""))
