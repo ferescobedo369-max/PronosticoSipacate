@@ -12,8 +12,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 BASE = "https://redmet.icc.org.gt/ws/"
-INICIO = "2016-01"
-PEDIDAS = ["alamo", "chiquirines", "xoluta", "providencia", "tulula", "san nicolas", "naranjales", "lorena", "peten oficina"]
+INICIO = "2022-01"
+# Las nueve estaciones de 2016 a 2026 ya están en historico/. Esta corrida agrega las dos de Sipacate.
+PEDIDAS = ["la joya", "san antonio ev"]
 SALIDA = Path("historico")
 
 
@@ -83,7 +84,7 @@ def main():
         if len(exactas) != 1:
             raise Aviso(f"'{p}' no tiene una única estación.")
         ids[exactas[0][0]] = exactas[0][1]
-    (SALIDA / "estaciones.json.enc").write_bytes(cifrar(json.dumps([x for x in lista if int(ident(x)) in ids]).encode()))
+    (SALIDA / "estaciones_sipacate.json.enc").write_bytes(cifrar(json.dumps([x for x in lista if int(ident(x)) in ids]).encode()))
 
     es_lectura = lambda d: "fecha" in d and any(not isinstance(v, (dict, list)) for k, v in d.items() if k != "fecha")
     candado, campos = threading.Lock(), set()
