@@ -1,0 +1,73 @@
+name: Validacion tendencias (REDMET)
+
+# Resume por mes y zafra el viento de las estaciones (solo valores agregados).
+# Corre al cambiar validacion/9_Tendencias.py o con el boton "Run workflow".
+on:
+  push:
+    branches: [validacion]
+    paths: ['validacion/9_Tendencias.py', '.github/workflows/validacion_tendencias.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: validacion-tendencias
+  cancel-in-progress: false
+
+jobs:
+  tendencias:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      DIR_PRONOSTICOS: ${{ github.workspace }}/_main/2_Results
+    steps:
+      - name: Descargar codigo de la rama validacion
+        uses: actions/checkout@v4
+        with:
+          ref: validacion
+          sparse-checkout: validacion
+
+      - name: Descargar los pronosticos de main (solo lectura)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: _main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            2_Results/**/Area_forecast_mean_median_*.csv
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar librerias
+        run: |
+          pip install -q -r validacion/requirements.txt
+          fc-list | grep -qi "liberation sans" || (sudo apt-get update -qq && sudo apt-get install -y -qq fonts-liberation)
+
+      - name: Ejecutar la orden
+        env:
+          CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}
+        run: |
+          cd validacion
+          python 9_Tendencias.py
+
+      - name: Guardar en la rama validacion (lecturas solo cifradas)
+        if: ${{ !cancelled() }}
+        run: |
+          if find validacion/datos -type f ! -name '*.csv.enc' ! -name '.gitkeep' | grep -q .; then
+            echo "Hay un archivo sin cifrar en validacion/datos: no se guarda nada."; exit 1
+          fi
+          mkdir -p validacion/corridas validacion/modelos
+          git add validacion/resultados/tendencias_*.csv
+          if git diff --staged --quiet; then echo "Sin cambios que guardar"; exit 0; fi
+          git config user.name 'actions-user'
+          git config user.email 'action@github.com'
+          git commit -q -m "Validacion: tendencias mensuales de viento"
+          for i in 1 2 3 4 5; do
+            if git pull -q --rebase origin validacion && git push -q origin HEAD:validacion; then echo "Guardado"; exit 0; fi
+            echo "Push fallo (intento $i de 5)"; sleep 20
+          done
+          exit 1
