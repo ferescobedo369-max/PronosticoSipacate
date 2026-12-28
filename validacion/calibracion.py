@@ -82,7 +82,8 @@ def filas_estacion(h, dias):
 
 
 V1 = ["sen", "cos"] + [f"h{q}" for q in list(HORAS)[1:]] + ["ayer_hora", "ayer_malas", "ayer_brisa", "mad_norte", "mad_vel"]
-V2 = ["l1", "pro_norte", "pro_norte_antes", "pro_vel", "pro_brisa"]
+VP = ["pro_norte", "pro_norte_antes", "pro_vel", "pro_brisa"]
+V2 = ["l0", "l1"] + VP       # l0 = climatología por mes y hora; l1 = modelo de estaciones
 
 
 def con_pronostico(f):
@@ -97,7 +98,7 @@ def con_pronostico(f):
             continue
         p, b = cache[d]
         ex.append([norte(p["dir"][k]), norte(p["dir"][k - 2]), p["vel"][k], 17.0 if np.isnan(b) else b, p["dir"][k]])
-    return f.assign(**dict(zip(V2[1:] + ["pro_dir"], np.array(ex, float).T)))
+    return f.assign(**dict(zip(VP + ["pro_dir"], np.array(ex, float).T)))
 
 
 def ajustar_1(horarias):
@@ -116,8 +117,9 @@ def ajustar_1(horarias):
 
 def aplicar_1(mods, e, f):
     x = f[V1].fillna(dict(zip(V1, mods[str(e)]["relleno"])))
-    return f.assign(estacion=e, l1=np.clip(logit(mods[str(e)], x), -6, 6),
-                    clima=[mods[str(e)]["clima"].get(f"{d.month}-{k}", .95) for d, k in zip(f["dia"], f["hora"])])
+    cl = np.array([mods[str(e)]["clima"].get(f"{d.month}-{k}", .95) for d, k in zip(f["dia"], f["hora"])])
+    q = np.clip(cl, .01, .99)
+    return f.assign(estacion=e, l1=np.clip(logit(mods[str(e)], x), -6, 6), clima=cl, l0=np.log(q / (1 - q)))
 
 
 # ---------- Evaluación ----------
