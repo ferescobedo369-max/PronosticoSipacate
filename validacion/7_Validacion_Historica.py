@@ -74,7 +74,7 @@ def analizar():
 
 
 def bajar_corridas():
-    f = corridas.actualizar(pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize())
+    f = corridas.actualizar(pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize(), minutos=6)
     d = corridas.leer()
     print(f"Corridas guardadas: {d['corrida'].nunique()}. No disponibles: {len(f)} {f[:15]}")
     print("Porcentaje sin dato por variable:", (100 * d.isna().mean()).round(1).to_dict())

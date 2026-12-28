@@ -1,8 +1,9 @@
 """Archivo de corridas ECMWF IFS (Open-Meteo Single Runs): la de las 00 UTC de cada día, tal como se emitió.
 Es la que está disponible a las 8:00 de Guatemala. Dato público: se guarda sin cifrar, un archivo por mes.
 Día 0 = fecha de la corrida; se guardan 3 días (0, 1 y 2) en hora de Guatemala."""
-import os
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -11,6 +12,11 @@ import requests
 import config as c
 from redmet import ErrorValidacion
 
+class Limite(Exception):
+    pass
+
+
+ESTADO = Counter()
 DIR = c.BASE / "corridas"
 INICIO = "2024-03-14"
 URL = "https://single-runs-api.open-meteo.com/v1/forecast"
@@ -36,17 +42,24 @@ def bajar(dia):
     p = {"latitude": ",".join(str(x[0]) for x in pts), "longitude": ",".join(str(x[1]) for x in pts),
          "hourly": ",".join(VARS), "models": "ecmwf_ifs", "run": f"{dia:%Y-%m-%d}T00:00", "forecast_days": 5,
          "timezone": c.TZ, "wind_speed_unit": "kmh"}
-    for i in range(5):
+    for i in range(3):
+        t0 = time.time()
         try:
-            r = requests.get(URL, params=p, timeout=60)
-        except requests.RequestException:
-            time.sleep(5 * (i + 1))
+            r = requests.get(URL, params=p, timeout=40)
+        except requests.RequestException as e:
+            ESTADO[type(e).__name__] += 1
             continue
+        ESTADO[f"HTTP {r.status_code}"] += 1
+        ESTADO["segundos"] += time.time() - t0
         if r.status_code == 429:
-            time.sleep(65)
+            razon = r.text.lower()
+            if "minut" not in razon:                 # límite por hora o por día: no insistir
+                ESTADO["limite"] = "hora" if "hour" in razon else "día" if "dai" in razon else "otro"
+                raise Limite()
+            time.sleep(61)
             continue
         if r.status_code >= 500:
-            time.sleep(5 * (i + 1))
+            time.sleep(3)
             continue
         if not r.ok:
             return None
@@ -71,28 +84,36 @@ def bajar(dia):
     return a.round(2).rename_axis("fecha").reset_index().assign(corrida=f"{dia:%Y-%m-%d}")
 
 
-def actualizar(hasta, maximo=2000):
-    """Baja las corridas que falten. Devuelve las fechas que no se pudieron bajar."""
+def actualizar(hasta, maximo=2000, minutos=25):
+    """Baja las corridas que falten, de la más reciente a la más antigua. Se detiene al llegar al
+    tiempo o al límite de Open-Meteo; lo bajado queda guardado y la siguiente vez continúa."""
     DIR.mkdir(exist_ok=True)
-    faltan, n = [], 0
-    for mes in pd.period_range(INICIO, hasta, freq="M"):
-        v = pd.read_csv(ruta(mes)) if ruta(mes).exists() else pd.DataFrame(columns=["corrida"])
-        dias = pd.date_range(max(mes.start_time, pd.Timestamp(INICIO)), min(mes.end_time.normalize(), hasta))
-        nuevas = []
-        for d in dias:
-            if f"{d:%Y-%m-%d}" in set(v["corrida"]) or n >= maximo:
+    fin, faltan = time.time() + 60 * minutos, []
+    with ThreadPoolExecutor(4) as ej:
+        for mes in reversed(pd.period_range(INICIO, hasta, freq="M")):
+            v = pd.read_csv(ruta(mes)) if ruta(mes).exists() else pd.DataFrame(columns=["corrida"])
+            dias = pd.date_range(max(mes.start_time, pd.Timestamp(INICIO)), min(mes.end_time.normalize(), hasta))
+            ya = set(v["corrida"])
+            pedir = [d for d in dias if f"{d:%Y-%m-%d}" not in ya][::-1][:max(maximo, 0)]
+            maximo -= len(pedir)
+            if not pedir:
                 continue
-            x = bajar(d)
-            n += 1
-            if x is None:
-                faltan.append(f"{d:%Y-%m-%d}")
-            else:
-                nuevas.append(x)
-            time.sleep(.25)
-        if nuevas:
-            pd.concat([z for z in [v, *nuevas] if len(z)]).sort_values(["corrida", "fecha"]).to_csv(ruta(mes), index=False)
-        if len(dias):
-            print(f"{mes}: {len(dias)} días, {len(nuevas)} corridas nuevas", flush=True)
+            def uno(d):
+                if time.time() > fin or ESTADO["limite"]:
+                    return None
+                try:
+                    return bajar(d)
+                except Limite:
+                    return None
+            res = list(ej.map(uno, pedir))
+            faltan += [f"{d:%Y-%m-%d}" for d, x in zip(pedir, res) if x is None]
+            nuevas = [x for x in res if x is not None]
+            if nuevas:
+                pd.concat([z for z in [v, *nuevas] if len(z)]).sort_values(["corrida", "fecha"]).to_csv(ruta(mes), index=False)
+            print(f"{mes}: {len(nuevas)} de {len(pedir)} corridas. {dict(ESTADO)}", flush=True)
+            if time.time() > fin or ESTADO["limite"]:
+                print("Se detuvo por " + (f"límite por {ESTADO['limite']} de Open-Meteo." if ESTADO["limite"] else "tiempo."))
+                break
     return faltan
 
 
