@@ -103,7 +103,7 @@ def diaria(x, ruta, marca=None):
            Line2D([], [], color="#7d8791", lw=1.6, ls="--", label="Corrida de ayer"),
            Line2D([], [], color="#7d8791", lw=1.6, ls=":", label="Corrida de hace 2 días")]
     if x["cal"] is not None:
-        ley.insert(0, Line2D([], [], color=CAL, lw=3.5, label="Pronóstico calibrado"))
+        ley.insert(0, Line2D([], [], color=CAL, lw=3.5, label="Calibrado (dirección: promedio)"))
     for e, i in c.ESTACIONES.items():
         s = x["series"][e].dropna(subset=["vel"])
         s = s[s.index <= x["ahora"]]
@@ -127,12 +127,12 @@ def diaria(x, ruta, marca=None):
         s = x["series"][e]
         s = s[(s.index >= hoy) & (s.index <= x["ahora"])].dropna()
         a1.plot(s.index, eje_dir(s["dir"]), "o", ms=5.5, color=i["color"], mec="white", mew=.6)
-        a2.plot(s.index, s["vel"], "-", lw=2, color=i["color"])
+        a2.plot(s.index, s["vel"], "-", lw=1.2 if x["cal"] is not None else 2, color=i["color"])
     if x["cal"] is not None:
         q = x["cal"]
         linea_dir(a1, q["dir"], color=CAL, lw=3.5, zorder=5)
-        a2.fill_between(q.index, q["vmin"], q["vmax"], color=CAL, alpha=.18, lw=0)
-        a2.plot(q.index, q["vel"], color=CAL, lw=3.5, zorder=5)
+        for e, i in c.ESTACIONES.items():        # una línea por estación: el promedio no se parece a ninguna
+            a2.plot(q.index, q[f"vel_{e}"], color=i["color"], lw=3, zorder=5)
     a1.set_ylim(-180, 180)
     a1.set_yticks([-180, -135, -90, -45, 0, 45, 90, 135, 180],
                   ["Sur · Pacífico", "Suroeste", "Oeste", "Noroeste", "Norte · tierra", "Noreste", "Este", "Sureste", "Sur · Pacífico"])
@@ -154,7 +154,7 @@ def diaria(x, ruta, marca=None):
             bbox={"fc": "white", "ec": "none", "alpha": .8, "pad": 1})
     a2.set_ylim(0, a2.get_ylim()[1] * 1.08)
     a2.set_ylabel("km/h", color=GRIS)
-    _titulo(a2, "2. Velocidad del viento (10 m)", "Estaciones: lectura de cada 15 min" + ("" if x["cal"] is None else " · Franja: calibrado de menor a mayor estación"))
+    _titulo(a2, "2. Velocidad del viento (10 m)", "Estaciones: lectura de cada 15 min" + ("" if x["cal"] is None else " (fina) · Línea gruesa: calibrado de cada estación"))
 
     # Panel 3: probabilidad
     _marco(a3, x)

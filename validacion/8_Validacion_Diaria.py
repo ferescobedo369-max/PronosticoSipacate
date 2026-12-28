@@ -33,7 +33,7 @@ def del_calibrado(cal):
     g = cal["pred"].groupby("fecha")
     q = g[["u", "v", "vel", "p"]].mean()
     q["dir"], q["pmin"] = mos.rumbo_de(q["u"], q["v"]), g["p"].min()
-    q["vmin"], q["vmax"] = g["vel"].min(), g["vel"].max()
+    q = q.join(cal["pred"].pivot(index="fecha", columns="estacion", values="vel").add_prefix("vel_"))
     q.index = q.index.tz_localize(c.TZ)
     return q
 
