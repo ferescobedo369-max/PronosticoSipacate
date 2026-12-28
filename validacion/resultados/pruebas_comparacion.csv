@@ -1,0 +1,17 @@
+contra,medida,error_calibrado,error_otro,DM,p_DM,p_Wilcoxon,dias_ganados_pct,p_Holm,significativo
+ECMWF original,Conjunto,4.0589,7.41998,19.72287,0.0,0.0,100.0,0.0,mejor
+ECMWF original,Dirección,32.85873,43.37347,5.39138,0.0,0.0,91.07143,1e-05,mejor
+ECMWF original,Velocidad,1.83577,4.37902,15.69012,0.0,0.0,100.0,0.0,mejor
+ECMWF original,Probabilidad,0.08785,0.20182,6.56646,0.0,0.0,96.42857,0.0,mejor
+Climatología,Conjunto,4.0589,4.76233,4.05134,0.00016,0.0,87.5,0.00097,mejor
+Climatología,Dirección,32.85873,40.50049,4.62899,2e-05,0.0,82.14286,0.00018,mejor
+Climatología,Velocidad,1.83577,2.36838,5.90576,0.0,0.0,92.85714,0.0,mejor
+Climatología,Probabilidad,0.08785,0.09871,2.57435,0.01277,0.00033,71.42857,0.0383,mejor
+Persistencia,Conjunto,4.0589,5.73445,6.68422,0.0,0.0,91.07143,0.0,mejor
+Persistencia,Dirección,32.85873,48.3481,6.862,0.0,0.0,91.07143,0.0,mejor
+Persistencia,Velocidad,1.83577,2.19698,3.1639,0.00254,3e-05,69.64286,0.01014,mejor
+Persistencia,Probabilidad,0.08785,0.17804,7.52944,0.0,0.0,94.64286,0.0,mejor
+Solo estaciones,Conjunto,4.0589,4.62214,3.69266,0.00051,0.0,83.92857,0.00256,mejor
+Solo estaciones,Dirección,32.85873,39.28367,4.47423,4e-05,0.0,76.78571,0.00027,mejor
+Solo estaciones,Velocidad,1.83577,1.96463,1.62752,0.10934,0.0012,75.0,0.10934,sin diferencia
+Solo estaciones,Probabilidad,0.08785,0.09628,2.12099,0.03845,0.0012,71.42857,0.07689,sin diferencia
