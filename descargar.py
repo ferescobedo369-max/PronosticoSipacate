@@ -13,8 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 BASE = "https://redmet.icc.org.gt/ws/"
 INICIO = "2022-01"
-# Las nueve estaciones de 2016 a 2026 ya están en historico/. Esta corrida agrega las dos de Sipacate.
-PEDIDAS = ["la joya", "san antonio ev"]
+# Las nueve estaciones de 2016 a 2026 ya están en historico/. Esta corrida agrega las tres de Sipacate.
+PEDIDAS = ["la joya", "san antonio ev", "bonanza"]
 SALIDA = Path("historico")
 
 
