@@ -182,6 +182,10 @@ def decidir(cal, dia, nombres):
             txt += f" En {y(alto)}, confirmar el viento en la estación antes de encender."
     else:
         tit, txt = "EL HORARIO COINCIDE: 11:30–16:00", "Mantener el horario establecido."
-    pr = " · ".join(f"{nombres[e]} {100 * g['p'].iloc[0]:.0f} %" for e, g in p.sort_values("hora").groupby("estacion", sort=False))
-    return {"color": col, "titulo": tit, "texto": txt, "zonas": f"Probabilidad favorable al inicio: {pr}." +
+    import config as c
+    rm = c.RESULTADOS / "margen_direccion.csv"
+    mg = pd.read_csv(rm).set_index(["estacion", "hora"])["m80"] if rm.exists() else pd.Series(dtype=float)
+    gr = lambda e, h: f" ±{mg[(e, h)]:.0f}°" if (e, h) in mg.index else ""
+    pr = " · ".join(f"{nombres[e]} {100 * g['p'].iloc[0]:.0f} %{gr(e, g['hora'].iloc[0])}" for e, g in p.sort_values("hora").groupby("estacion", sort=False))
+    return {"color": col, "titulo": tit, "texto": txt, "zonas": f"Al inicio, probabilidad favorable y margen de dirección: {pr}." +
             (f" Atípico: {'; '.join(raras)}." if raras else ""), "raras": raras}

@@ -390,7 +390,14 @@ def por_estacion(x, pred, ruta, marca=None):
         if o is not None:
             linea_dir(a, o["dir"], color=OSCURO, lw=1.8, ls="--")
             b.plot(o.index, o["vel"], color=OSCURO, lw=1.8, ls="--")
-        linea_dir(a, pd.Series(np.rad2deg(np.arctan2(-p["u"], -p["v"])) % 360, index=p.index), color=CAL, lw=3.5)
+        dc = pd.Series(np.rad2deg(np.arctan2(-p["u"], -p["v"])) % 360, index=p.index)
+        rm = c.RESULTADOS / "margen_direccion.csv"
+        if rm.exists():                  # margen que se cumple 8 de cada 10 veces, de 9:00 a 17:00
+            mg = pd.read_csv(rm).query("estacion == @e").set_index("hora")["m80"].reindex(p.index.hour).to_numpy()
+            y = eje_dir(dc)
+            y = y.where(y.diff().abs().fillna(0) <= 180)
+            a.fill_between(y.index, (y - mg).clip(lower=-180), (y + mg).clip(upper=180), color=CAL, alpha=.18, lw=0)
+        linea_dir(a, dc, color=CAL, lw=3.5)
         b.fill_between(p.index, p["rlo"].clip(lower=0), p["rhi"], color=CAL, alpha=.18, lw=0)
         b.plot(p.index, p["vel"], color=CAL, lw=3.5)
         d = s.dropna()

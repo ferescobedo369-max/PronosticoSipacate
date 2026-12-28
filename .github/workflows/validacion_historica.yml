@@ -75,6 +75,7 @@ jobs:
             pruebas)   python 10_Pruebas_Estadisticas.py ;;
             direccion) python 12_Direccion.py ;;
             semaforo) python 13_Semaforo.py ;;
+            confianza) python 14_Confianza.py ;;
             diagnostico) python 11_Diagnostico.py ;;
             entrenar)  python 7_Validacion_Historica.py entrenar ;;
             tendencias) python 9_Tendencias.py ;;
