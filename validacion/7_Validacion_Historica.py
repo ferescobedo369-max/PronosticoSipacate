@@ -35,6 +35,11 @@ def descargar():
             redmet.guardar(est, d)
         print(f"{mes}: " + ", ".join(f"{c.ESTACIONES[e]['nombre']} {len(tablas.get(e, []))}" for e in ids) + " registros")
         time.sleep(1)
+    for est, i in c.ESTACIONES.items():      # solo fechas: permite ver huecos y retrasos
+        meses = sorted(p.name.split("_")[2][:7] for p in c.DATOS.glob(f"estacion_{est}_*.csv.enc"))
+        if meses:
+            print(f"{i['nombre']}: {len(meses)} meses, de {redmet.leer_mes(est, meses[0])['fecha'].min()} "
+                  f"a {redmet.leer_mes(est, meses[-1])['fecha'].max()}")
     if fallas:
         raise redmet.ErrorValidacion(f"Meses sin descargar (volver a correr): {', '.join(fallas)}")
 

@@ -38,7 +38,7 @@ def main():
     s = pd.DataFrame({"vel": d["velocidad_viento"].to_numpy(float), "dir": d["direccion_viento"].to_numpy(float) % 360},
                      index=pd.DatetimeIndex(lt))
     h = redmet.por_hora(s)
-    pares = [m.ventana(h, x).join(m.ventana(p, x), rsuffix="_p") for x in sorted(set(h.index.normalize()))
+    pares = [m.ventana(h, x).join(m.ventana(p, x).add_suffix("_p")) for x in sorted(set(h.index.normalize()))
              if (p := m.pronostico(x)) is not None]
     j = pd.concat(pares).dropna()
     razon = j["vel"].mean() / j["vel_p"].mean()

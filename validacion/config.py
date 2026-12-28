@@ -17,10 +17,10 @@ ESTACIONES = {
 INICIO_HISTORICO = "2022-01"
 INICIO_PRONOSTICOS = "2026-03-01"
 
-# --- POR CONFIRMAR CON LA FASE 0. Mientras sean None, el análisis y la corrida diaria no avanzan. ---
-FECHA_EN = None          # "local" (hora de Guatemala) o "utc"
-VEL_UNIDAD = None        # "kmh" o "ms"
-DIR_DE_DONDE_VIENE = None  # True = convención meteorológica; False = hacia dónde va
+# --- Formato de REDMET, según la fase 0 del 27-dic-2026 (La Joya, 7 días). None = sin confirmar. ---
+FECHA_EN = "local"          # "local" (hora de Guatemala) o "utc"
+VEL_UNIDAD = "kmh"        # "kmh" o "ms"
+DIR_DE_DONDE_VIENE = True  # True = convención meteorológica; False = hacia dónde va
 
 # --- Criterios ---
 FAVORABLE = (90.0, 270.0)     # de dónde viene (grados)

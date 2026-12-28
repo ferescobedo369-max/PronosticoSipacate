@@ -51,7 +51,7 @@ def hora_brisa(s, dia):
 
 def comparar(obs, pro, dia):
     """Métricas de un día (obs ya por hora). None si no hay suficientes horas."""
-    j = ventana(obs, dia).join(ventana(pro, dia), lsuffix="_o", rsuffix="_p", how="inner").dropna(
+    j = ventana(obs, dia).add_suffix("_o").join(ventana(pro, dia).add_suffix("_p"), how="inner").dropna(
         subset=["dir_o", "dir_p", "vel_o", "vel_p"])
     if len(j) < c.MIN_HORAS:
         return None
