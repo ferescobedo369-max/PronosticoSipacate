@@ -73,6 +73,7 @@ jobs:
             descargar) python 7_Validacion_Historica.py descargar ;;
             analizar)  python 7_Validacion_Historica.py analizar ;;
             pruebas)   python 10_Pruebas_Estadisticas.py ;;
+            direccion) python 12_Direccion.py ;;
             diagnostico) python 11_Diagnostico.py ;;
             entrenar)  python 7_Validacion_Historica.py entrenar ;;
             tendencias) python 9_Tendencias.py ;;
