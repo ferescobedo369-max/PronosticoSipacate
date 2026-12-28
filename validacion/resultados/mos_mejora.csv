@@ -1,0 +1,28 @@
+parte,metodo,comparado_con,semanas,vector_mejora,vector_min,vector_max,dir_mejora,dir_min,dir_max,vel_mejora,vel_min,vel_max,fallo_mejora,fallo_min,fallo_max,brier_mejora,brier_min,brier_max
+Selección 9–17 h,Estaciones + ECMWF,ECMWF original,8,37.2,29.9,45.0,10.6,5.4,14.8,51.4,41.6,59.6,21.8,18.1,25.5,44.4,41.5,47.6
+Selección 9–17 h,Estaciones + ECMWF,Climatología,8,10.6,5.0,15.5,16.3,7.0,24.6,12.4,8.7,15.4,5.6,-0.9,12.3,5.9,3.5,8.6
+Selección 9–17 h,Estaciones + ECMWF,Persistencia,8,30.1,28.8,31.5,31.6,29.1,34.3,27.1,20.9,31.9,30.7,20.7,37.9,50.7,45.1,55.1
+Examen 9–17 h,Estaciones + ECMWF,ECMWF original,8,45.5,43.9,47.3,23.8,18.1,30.8,58.3,54.4,62.1,38.4,30.1,47.4,56.3,50.8,61.6
+Examen 9–17 h,Estaciones + ECMWF,Climatología,8,14.5,7.5,20.6,18.6,10.1,27.0,21.8,15.7,26.4,14.9,7.6,21.3,10.8,2.8,17.9
+Examen 9–17 h,Estaciones + ECMWF,Persistencia,8,30.1,24.1,35.6,33.3,25.6,40.5,16.4,6.5,24.9,33.5,27.9,39.2,52.8,48.7,57.0
+Examen ventana 12–16 h,Estaciones + ECMWF,ECMWF original,8,50.7,47.6,54.0,15.7,5.8,24.9,64.5,61.0,68.4,26.9,4.5,45.8,45.3,30.7,56.5
+Examen ventana 12–16 h,Estaciones + ECMWF,Climatología,8,15.4,9.2,21.2,19.8,12.4,27.0,21.0,14.4,26.3,1.3,-9.8,9.2,7.6,0.4,14.3
+Examen ventana 12–16 h,Estaciones + ECMWF,Persistencia,8,29.3,22.9,35.6,34.1,27.9,40.4,15.4,3.0,25.7,31.0,14.6,46.3,48.4,39.3,57.6
+"Examen, hoy",Estaciones + ECMWF,ECMWF original,8,45.1,43.4,47.1,18.3,11.8,25.2,59.2,55.8,62.9,31.5,15.6,42.8,51.3,42.1,57.5
+"Examen, hoy",Estaciones + ECMWF,Climatología,8,14.8,6.7,22.3,19.7,9.8,29.8,21.5,15.3,26.8,16.7,6.4,25.4,12.7,2.0,21.1
+"Examen, hoy",Estaciones + ECMWF,Persistencia,8,29.4,22.1,36.7,34.4,26.8,41.7,13.9,2.7,24.3,30.1,21.5,36.8,50.4,45.5,54.7
+"Examen, mañana",Estaciones + ECMWF,ECMWF original,8,46.6,44.1,48.9,28.8,25.2,33.6,57.8,53.0,62.6,45.5,36.7,53.5,60.3,54.4,65.3
+"Examen, mañana",Estaciones + ECMWF,Climatología,8,15.7,9.5,20.8,20.1,12.1,27.6,21.9,14.7,27.5,18.0,11.8,24.1,11.5,3.7,19.9
+"Examen, mañana",Estaciones + ECMWF,Persistencia,8,30.5,20.6,38.5,33.0,19.3,44.0,16.3,4.2,26.3,36.5,24.6,47.3,53.7,45.6,61.2
+"Examen, pasado mañana",Estaciones + ECMWF,ECMWF original,8,44.9,42.7,47.1,23.7,13.1,33.8,57.8,53.6,61.3,36.8,23.5,48.8,56.3,48.5,63.4
+"Examen, pasado mañana",Estaciones + ECMWF,Climatología,8,13.1,5.3,19.6,15.8,6.4,25.1,21.9,15.9,26.9,9.9,-0.6,19.8,8.3,-0.2,16.1
+"Examen, pasado mañana",Estaciones + ECMWF,Persistencia,8,30.5,24.2,37.5,32.5,24.4,41.1,19.0,8.4,27.9,33.8,23.9,41.6,54.3,46.4,59.5
+"Examen, La Joya",Estaciones + ECMWF,ECMWF original,8,26.0,19.7,31.3,23.3,17.0,30.1,35.3,26.1,42.6,46.6,28.4,66.3,60.3,51.3,69.9
+"Examen, La Joya",Estaciones + ECMWF,Climatología,8,7.2,-1.1,14.4,15.0,3.2,25.7,8.3,-10.2,18.9,5.9,-3.2,20.0,7.0,-8.8,14.9
+"Examen, La Joya",Estaciones + ECMWF,Persistencia,8,23.4,15.7,30.8,33.2,23.8,42.7,4.8,-15.4,20.9,33.1,14.3,48.9,50.3,38.7,56.6
+"Examen, Bonanza",Estaciones + ECMWF,ECMWF original,8,46.1,44.0,47.7,25.8,17.3,35.1,60.6,57.7,63.5,28.4,17.3,37.8,52.5,45.5,57.5
+"Examen, Bonanza",Estaciones + ECMWF,Climatología,8,18.5,12.4,24.4,15.4,8.7,22.2,42.6,36.2,47.6,16.3,8.2,23.4,15.7,6.3,24.6
+"Examen, Bonanza",Estaciones + ECMWF,Persistencia,8,32.8,27.7,38.1,34.1,27.7,40.5,26.7,20.0,32.7,35.4,26.6,44.1,57.1,52.0,62.7
+"Examen, San Antonio EV",Estaciones + ECMWF,ECMWF original,8,60.9,58.6,63.4,22.3,16.8,28.0,70.7,63.5,75.1,44.5,36.4,52.0,57.9,52.2,63.7
+"Examen, San Antonio EV",Estaciones + ECMWF,Climatología,8,19.6,11.2,26.7,24.2,15.3,33.6,12.0,5.5,18.1,18.2,7.1,28.3,5.9,-1.2,13.7
+"Examen, San Antonio EV",Estaciones + ECMWF,Persistencia,8,35.6,28.1,42.5,32.6,23.3,41.3,20.0,-3.2,34.4,30.8,18.6,43.0,47.5,38.5,56.2
