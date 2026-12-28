@@ -55,7 +55,7 @@ jobs:
           CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}
           OPENMETEO_APIKEY: ${{ secrets.OPENMETEO_APIKEY }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_VALIDACION: ${{ secrets.TELEGRAM_VALIDACION }}
+          TELEGRAM_CHAT_VALIDACION: ${{ secrets.TELEGRAM_CHAT_VALIDACION }}
         run: cd validacion && python 8_Validacion_Diaria.py
 
       - name: Guardar en la rama validacion (lecturas solo cifradas)

@@ -1,4 +1,4 @@
-"""Envío SOLO al chat personal (TELEGRAM_VALIDACION). Nunca lee TELEGRAM_CHAT_ID (grupos)."""
+"""Envío SOLO al chat personal (TELEGRAM_CHAT_VALIDACION). Nunca lee TELEGRAM_CHAT_ID (grupos)."""
 import os
 import re
 
@@ -9,11 +9,11 @@ from redmet import ErrorValidacion
 
 def _destino():
     m = re.search(r"\d{6,}:[A-Za-z0-9_-]{30,}", os.environ.get("TELEGRAM_TOKEN", ""))
-    chat = os.environ.get("TELEGRAM_VALIDACION", "").strip()
+    chat = os.environ.get("TELEGRAM_CHAT_VALIDACION", "").strip()
     if not m or not chat:
-        raise ErrorValidacion("Faltan los secrets TELEGRAM_TOKEN / TELEGRAM_VALIDACION.")
+        raise ErrorValidacion("Faltan los secrets TELEGRAM_TOKEN / TELEGRAM_CHAT_VALIDACION.")
     if not re.fullmatch(r"\d+", chat):       # los grupos y canales tienen id negativo o @nombre
-        raise ErrorValidacion("TELEGRAM_VALIDACION contiene un grupo o varios chats: no se envía nada.")
+        raise ErrorValidacion("TELEGRAM_CHAT_VALIDACION contiene un grupo o varios chats: no se envía nada.")
     return m.group(0), chat
 
 

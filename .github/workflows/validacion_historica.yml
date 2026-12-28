@@ -61,7 +61,7 @@ jobs:
           REDMET_PASS: ${{ secrets.REDMET_PASS }}
           CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_VALIDACION: ${{ secrets.TELEGRAM_VALIDACION }}
+          TELEGRAM_CHAT_VALIDACION: ${{ secrets.TELEGRAM_CHAT_VALIDACION }}
         run: |
           cd validacion
           [ -n "$ORDEN" ] || ORDEN="$(tr -d '[:space:]' < ORDEN.txt)"
