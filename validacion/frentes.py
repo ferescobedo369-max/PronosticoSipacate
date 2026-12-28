@@ -23,11 +23,13 @@ INSIV_FUERTE = ["frente frío", "frente frio", "empuje de aire frío", "empuje d
                 "nortes", "norte fuerte", "norte moderado a fuerte"]
 NIEGA = r"\b(no se (espera|prev[eé]|pronostica)|sin (frente|presencia)|se disip[aó]|fuera del pa[ií]s)"
 MES_EN = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
-TITULO = {"hay": "🔴 HAY FRENTE FRÍO", "aprox": "🟠 FRENTE FRÍO CERCA: PUEDE APROXIMARSE", "vigilar": "🟡 FRENTE LEJOS: DAR SEGUIMIENTO",
-          "no": "🟢 SIN FRENTE FRÍO", "sin": "❔ NO SE PUDO CONFIRMAR SI HAY FRENTE FRÍO"}
-ACCION = {"hay": "Revisa los mapas y manda boletín.", "aprox": "Revisa los mapas y ten listo el boletín.",
-          "vigilar": "Todavía no es para boletín. Revisar de nuevo mañana.", "no": "No hace falta boletín por frente frío.",
-          "sin": "Faltan fuentes al día: revisa los mapas antes de decidir."}
+TITULO = {"hay": "PRESENCIA DE FRENTE FRÍO", "aprox": "FRENTE FRÍO EN LAS CERCANÍAS DE GUATEMALA", "vigilar": "FRENTE FRÍO DISTANTE, EN SEGUIMIENTO",
+          "no": "SIN PRESENCIA DE FRENTE FRÍO", "sin": "PRESENCIA DE FRENTE FRÍO SIN CONFIRMAR"}
+ACCION = {"hay": "Se recomienda revisar los mapas y emitir el boletín.",
+          "aprox": "Se recomienda revisar los mapas y preparar el boletín.",
+          "vigilar": "Todavía está lejos, por ahora solo se le da seguimiento.",
+          "no": "No hay necesidad de enviar boletín por frente frío.",
+          "sin": "Hoy no todas las fuentes están actualizadas, conviene revisar los mapas antes de tomar una decisión."}
 
 
 def _modulo():
@@ -122,7 +124,7 @@ def tendencia(d, ahora):
     if d is None or ay.empty or np.isnan(ay.iloc[0]):
         return ""
     q = d - ay.iloc[0]
-    return f" Ayer estaba a {ay.iloc[0]:.0f} km: " + ("se acerca." if q < -100 else "se aleja." if q > 100 else "casi no se ha movido.")
+    return f" El día anterior se ubicaba a {ay.iloc[0]:.0f} km, por lo que " + ("se aproxima." if q < -100 else "se aleja." if q > 100 else "se mantiene casi en la misma posición.")
 
 
 def leer_insivumeh(f, ahora):
@@ -204,30 +206,30 @@ def revisar(ahora, carpeta):
     fe = lambda d: "sin fecha" if d is None else f"{d:%d/%m/%Y}"
     s = r["fuentes"]
     if not noaa["vigente"]:
-        s.append(f"NOAA: la posición de los frentes no está al día ({fe(noaa['fecha'])}); guíate por el mapa.")
+        s.append(f"NOAA: la posición de los frentes no está actualizada ({fe(noaa['fecha'])}); se recomienda consultar el mapa.")
     else:
         d = noaa["km"]
-        s.append("NOAA: " + (f"frente más cercano a unos {round(d, -1):.0f} km de Sipacate" + (" o menos (el mapa puede dibujarlo más al sur)." if noaa.get("corta") else ".") + tendencia(d, ahora) if d is not None and d <= KM_LEJOS
-                             else "sin frentes a menos de 1,800 km." + (tendencia(d, ahora) and "")))
+        s.append("NOAA: " + (f"el frente más cercano se ubica a unos {round(d, -1):.0f} km de Sipacate" + (" o menos, ya que el mapa puede mostrarlo más al sur." if noaa.get("corta") else ".") + tendencia(d, ahora) if d is not None and d <= KM_LEJOS
+                             else "no se registran frentes a menos de 1,800 km." + (tendencia(d, ahora) and "")))
     if noaa["frases"]:
-        s.append("NOAA, boletín marino: " + noaa["frases"][0] + "." + (f" Viento de temporal en: {', '.join(noaa['temporal'])}." if noaa["temporal"] else ""))
+        s.append("NOAA, boletín marino: " + noaa["frases"][0] + "." + (f" Se reporta viento de temporal en {', '.join(noaa['temporal'])}." if noaa["temporal"] else ""))
     r["prob"], r["insiv"], r["km"] = total, bool(ins["frases"]), noaa["km"]
-    s.append(f"INSIVUMEH ({fe(ins['fecha'])}): " + (f"«{ins['frases'][0]}»" if ins["frases"] else "no menciona frente ni aire frío." if ins["vigente"]
-                                                   else "el pronóstico no está al día o no se pudo leer."))
-    s.append("Modelo ECMWF: " + ("sin dato." if total is None else f"{total:.0f} % de probabilidad de que llegue a Sipacate en 5 días."))
+    s.append(f"INSIVUMEH ({fe(ins['fecha'])}): " + (f"«{ins['frases'][0]}»" if ins["frases"] else "no reporta frente frío ni ingreso de aire frío." if ins["vigente"]
+                                                   else "no se dispone de un pronóstico actualizado."))
+    s.append("Modelo ECMWF: " + ("sin dato disponible." if total is None else f"{total:.0f} % de probabilidad de llegada a Sipacate en los próximos 5 días."))
     m = Path(carpeta) / "noaa.png"
     if mapa(f, m):
-        r["imagenes"].append((m, "NOAA · Mapa de superficie más reciente, ampliado. Frente frío = línea azul con triángulos; estacionario = azul y rojo. "
-                                 f"El punto de Sipacate lo agregamos nosotros.\nOriginal: {f.URL_MAPA_NOAA}"))
+        r["imagenes"].append((m, "Mapa de superficie de la NOAA. El frente frío se representa con una línea azul con triángulos y el frente estacionario con azul y rojo. "
+                                 f"La ubicación de Sipacate es una referencia agregada.\nFuente: {f.URL_MAPA_NOAA}"))
     g = Path(carpeta) / "insivumeh.png"
     if 7 <= ahora.hour < 17 and f.descargar_imagen(f.URL_SAT_INSIVUMEH, str(g)):
-        r["imagenes"].append((g, f"INSIVUMEH · Satélite de Guatemala, color verdadero.\nPronóstico oficial: {f.URL_PRONOSTICO_INSIVUMEH}"))
+        r["imagenes"].append((g, f"Imagen satelital de Guatemala, INSIVUMEH.\nPronóstico oficial: {f.URL_PRONOSTICO_INSIVUMEH}"))
     elif f.descargar_animacion(f.URL_ANIM_IR_CA, str(Path(carpeta) / "ir.gif")):      # de noche: último cuadro del infrarrojo
         from PIL import Image
         im = Image.open(Path(carpeta) / "ir.gif")
         im.seek(getattr(im, "n_frames", 1) - 1)
         im.convert("RGB").save(g)
-        r["imagenes"].append((g, f"INSIVUMEH · Satélite infrarrojo de Centroamérica.\nPronóstico oficial: {f.URL_PRONOSTICO_INSIVUMEH}"))
+        r["imagenes"].append((g, f"Imagen satelital infrarroja de Centroamérica, INSIVUMEH.\nPronóstico oficial: {f.URL_PRONOSTICO_INSIVUMEH}"))
     print("Frentes:", r["estado"], "|", " ".join(s))
     return r
 
@@ -239,7 +241,7 @@ def cambio_direccion(cal, dia, nombres):
     p = cal["pred"]
     p = p[p["fecha"].dt.normalize().eq(dia) & p["hora"].isin(semaforo.HORAS)]
     if p.empty:
-        return ["No hay pronóstico calibrado para este día."]
+        return ["No se dispone de pronóstico calibrado para este día."]
     fin = {12: "12:30", 13: "13:30", 14: "14:30", 15: "15:30", 16: "16:00"}
     ini = {12: "11:30", 13: "12:30", 14: "13:30", 15: "14:30", 16: "15:30"}
     l = []
@@ -248,18 +250,18 @@ def cambio_direccion(cal, dia, nombres):
         rum = semaforo.mos.rumbo_de(g["u"].mean(), g["v"].mean())
         import interpretacion
         va = interpretacion.rumbo(pd.Series([rum]))
-        l.append(f"• {nombres[e]}: hacia el {va}. " + ("Favorable toda la ventana." if mal.empty else
-                 f"Puede ir hacia el Pacífico de {ini[mal['hora'].min()]} a {fin[mal['hora'].max()]} (hasta {100 * (1 - mal['p'].min()):.0f} %)."))
+        l.append(f"- {nombres[e]}: viento hacia el {va}. " + ("Se mantiene favorable en todo el horario." if mal.empty else
+                 f"Entre las {ini[mal['hora'].min()]} y las {fin[mal['hora'].max()]} puede cambiar hacia el Pacífico, con hasta {100 * (1 - mal['p'].min()):.0f} % de probabilidad."))
     malas = (p["p"] < semaforo.P_INICIO).any()
-    return ["¿Puede cambiar la dirección entre 11:30 y 16:00? " + ("SÍ, en parte del horario:" if malas else "No se espera:"), *l]
+    return ["Dirección del viento entre las 11:30 y las 16:00: " + ("puede cambiar en parte del horario." if malas else "no se esperan cambios."), *l]
 
 
 def mensaje(fr, ahora, fecha_txt, efecto):
     e = fr["estado"]
     acc = ACCION[e]
     if e == "aprox" and not fr.get("insiv") and fr.get("prob") is not None and fr["prob"] < 10:
-        acc = "Revisa los mapas. Está cerca, pero el modelo no lo ve llegando a Sipacate y el INSIVUMEH no lo menciona: por ahora, solo seguimiento."
-    return "\n".join([TITULO[e], f"{fecha_txt} · {ahora:%d/%m/%Y %H:%M} · uso interno", f"👉 {acc}", "", *[f"• {x}" for x in fr["fuentes"]], "",
-                      "Favorable = hacia tierra adentro (norte). No favorable = hacia el Pacífico (sur).", *efecto,
-                      *(["", "Con frente frío el calibrado puede fallar más: aún no se ha probado con uno real. Revisa las estaciones antes de encender."]
+        acc = "El modelo no muestra que llegue a Sipacate y el INSIVUMEH tampoco lo reporta, por ahora solo se le da seguimiento."
+    return "\n".join([TITULO[e], f"{fecha_txt} · {ahora:%d/%m/%Y %H:%M} · uso interno", acc, "", *[f"- {x}" for x in fr["fuentes"]], "",
+                      "Es favorable cuando el viento va hacia tierra adentro (norte) y no favorable cuando va hacia el Pacífico (sur).", *efecto,
+                      *(["", "Con un frente cerca el pronóstico puede variar más, por lo que conviene revisar las estaciones antes de iniciar las quemas."]
                         if e in ("hay", "aprox") else [])])

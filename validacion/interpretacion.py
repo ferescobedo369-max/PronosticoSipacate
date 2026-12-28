@@ -7,7 +7,7 @@ import config as c
 import metricas as m
 
 RUMBOS = ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"]
-AVISO = "Orientativo. Si hay una alerta vigente del ICC, manda la alerta."
+AVISO = "Esta información es una guía. Si el ICC tiene una alerta vigente, se sigue la alerta."
 
 
 def hhmm(h):
@@ -38,18 +38,18 @@ def relacion(tabla_dia, dia, recientes, pro_hoy, ahora):
         er = (tabla_dia["error_dir"] * tabla_dia["horas"]).sum() / n
         se = (tabla_dia["sesgo_vel"] * tabla_dia["horas"]).sum() / n
         r = {"nivel": _nivel(ac, er)}
-        que = {"SÍ": "El viento medido se comportó como decía el pronóstico",
-               "PARCIAL": "El viento medido se pareció al pronóstico, pero con diferencias",
-               "NO": "El viento medido fue distinto al pronosticado"}[r["nivel"]]
+        que = {"SÍ": "El viento se comportó como lo indicaba el pronóstico",
+               "PARCIAL": "El viento se pareció al pronóstico, aunque con diferencias",
+               "NO": "El viento fue distinto a lo pronosticado"}[r["nivel"]]
         vel = ("con velocidad parecida" if abs(se) < 2 else
                f"con {abs(se):.0f} km/h {'menos' if se > 0 else 'más'} de lo pronosticado")
-        r["texto"] = f"{que} el {f}: coincidió {ac:.0f} % de las horas, con {er:.0f}° de diferencia y {vel}."
+        r["texto"] = f"{que} el {f}: coincidió en {ac:.0f} % de las horas, con {er:.0f}° de diferencia en la dirección y {vel}."
     if pro_hoy is not None:
         j = pd.concat([m.del_dia(h, ahora.normalize())[["dir"]].join(pro_hoy[["dir"]].add_suffix("_p"), how="inner").dropna()
                        for h in recientes.values()])
         if len(j) >= 4 and dia != ahora.normalize():
             ac = 100 * (m.favorable(j["dir"]) == m.favorable(j["dir_p"])).mean()
-            r["texto"] += f" Hoy, hasta las {j.index.hour.max():02d}:00, coincide {ac:.0f} %."
+            r["texto"] += f" Hoy, hasta las {j.index.hour.max():02d}:00, coincide en {ac:.0f} % de las horas."
     return r
 
 
@@ -72,22 +72,22 @@ def tramos(pro, dia, ini, fin):
 
 def decidir(pro, prob, dia, nivel_relacion, horas_desacuerdo, calibrado=False):
     if pro is None or m.ventana(pro, dia).empty:
-        return {"color": "gris", "titulo": "SIN PRONÓSTICO", "texto": "Falta el pronóstico de este día: no hay base para decidir.", "zonas": ""}
+        return {"color": "gris", "titulo": "SIN PRONÓSTICO", "texto": "No se dispone del pronóstico de este día para emitir una recomendación.", "zonas": ""}
     v = m.ventana(pro, dia)
     clim = tramos(pro, dia, *map(float, c.VENTANA))
     buf = tramos(pro, dia, *c.VENTANA_BUFFER)
     completo = clim == [tuple(map(float, c.VENTANA))]
-    txt = lambda t: " y ".join(f"{hhmm(a)}–{hhmm(b)}" for a, b in t) or "no quemar"
+    txt = lambda t: " y ".join(f"{hhmm(a)}–{hhmm(b)}" for a, b in t) or "no recomendado"
     viento = f"{'Pronóstico calibrado: viento' if calibrado else 'Viento'} hacia el {rumbo(v['dir'])}, hasta {v['vel'].max():.0f} km/h"
     pr = "sin dato de probabilidad" if prob is None else f"{prob:.0f} % de probabilidad favorable"
     zonas = f"Buffer: {txt(buf)} · Climática y prevención: {txt(clim)}"
     if not clim or (prob is not None and prob < c.PROB_MEDIA):
         motivo = "va hacia el Pacífico en la ventana" if not clim else "es incierto en la ventana"
-        return {"color": "rojo", "titulo": "NO QUEMAR", "texto": f"El viento {motivo} ({pr}).",
+        return {"color": "rojo", "titulo": "NO SE RECOMIENDA QUEMAR", "texto": f"El viento {motivo} ({pr}).",
                 "zonas": "Ninguna zona recomendable"}
     if nivel_relacion == "NO" and not calibrado:
         return {"color": "amarillo", "titulo": "ESPERAR Y VERIFICAR", "zonas": zonas,
-                "texto": f"{viento}, {pr}, pero el pronóstico no coincidió en la última ventana medida. Confirmar con las estaciones antes de encender."}
+                "texto": f"{viento}, {pr}, pero el pronóstico no coincidió en la última ventana medida. Se recomienda confirmar con las estaciones antes de iniciar."}
     if not completo:
         return {"color": "amarillo", "titulo": "QUEMAR SOLO EN EL HORARIO INDICADO", "zonas": zonas,
                 "texto": f"{viento}, {pr}. Fuera de ese horario el viento va hacia el Pacífico."}
@@ -97,5 +97,5 @@ def decidir(pro, prob, dia, nivel_relacion, horas_desacuerdo, calibrado=False):
                              (horas_desacuerdo >= c.GV_HORAS_MAL and not calibrado, "las corridas no coinciden")) if si]
     if dudas:
         return {"color": "amarillo", "titulo": "SE PUEDE QUEMAR, CON PRECAUCIÓN", "zonas": zonas,
-                "texto": f"{viento}, {pr}. Precaución porque {' y '.join(dudas)}."}
+                "texto": f"{viento}, {pr}. Se recomienda precaución porque {' y '.join(dudas)}."}
     return {"color": "verde", "titulo": "CONDICIONES FAVORABLES PARA QUEMAR", "zonas": zonas, "texto": f"{viento}, {pr}."}

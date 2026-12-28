@@ -119,7 +119,7 @@ def atipicas(cal, dia, alerta):
         return r
     h = f[f["lead"] == 0].groupby("corrida")[["raf", "vel10"]].max()
     if hoy["raf"].max() > h["raf"].quantile(.95):
-        r.append(f"ráfagas de hasta {hoy['raf'].max():.0f} km/h, más altas de lo normal")
+        r.append(f"ráfagas de hasta {hoy['raf'].max():.0f} km/h, superiores a lo habitual")
     if "lluvia" in hoy and hoy["lluvia"].sum() >= .5:
         r.append(f"lluvia pronosticada en la ventana ({hoy['lluvia'].sum():.0f} mm)")
     p = cal["pred"][cal["pred"]["fecha"].dt.normalize().eq(dia) & cal["pred"]["hora"].isin(HORAS)]
@@ -130,7 +130,7 @@ def atipicas(cal, dia, alerta):
         r.append(f"viento medio de hasta {p['vel'].max():.0f} km/h")
     o = pd.concat([x["v"].reindex(pd.date_range(dia - pd.Timedelta(days=1) + pd.Timedelta(hours=12), periods=5, freq="h")) for x in cal["obs"].values()], axis=1)
     if (o < 0).sum().max() >= 2:
-        r.append("ayer la brisa entró tarde")
+        r.append("ingreso tardío de la brisa el día anterior")
     return r
 
 
@@ -169,23 +169,28 @@ def decidir(cal, dia, nombres):
             tarde.setdefault(i, []).append(nombres[e])
     y = lambda v: v[0] if len(v) == 1 else ", ".join(v[:-1]) + " y " + v[-1]
     if icc:
-        tit, txt = "NO QUEMAR: ALERTA VIGENTE DEL ICC", "Seguir el protocolo y suspender las quemas hasta que el ICC levante la alerta."
+        tit, txt = "NO SE RECOMIENDA QUEMAR: ALERTA VIGENTE DEL ICC", "Se recomienda seguir el protocolo y suspender las quemas hasta que el ICC levante la alerta."
     elif col == "rojo":
-        tit = "LOS PRONÓSTICOS NO PEGAN CON EL HORARIO"
-        txt = ("No iniciar a las 11:30. Encender solo cuando la estación marque viento hacia tierra adentro en 3 lecturas seguidas "
-               "(30 min). Si a las 14:00 no ha cambiado, suspender.")
+        tit = "EL PRONÓSTICO NO COINCIDE CON EL HORARIO ESTABLECIDO"
+        txt = ("No se recomienda iniciar a las 11:30. Conviene esperar a que la estación marque viento hacia tierra adentro en 3 lecturas seguidas "
+               "(30 min). Si a las 14:00 el viento no ha cambiado, lo mejor es suspender.")
     elif col == "amarillo":
-        tit = "EL HORARIO COINCIDE EN PARTE"
-        x = [f"{y(v)}: iniciar a las {ETIQUETA[i]}" if i else f"{y(v)}: no quemar" for i, v in sorted(tarde.items(), key=lambda q: q[0] or 99)]
-        txt = ("; ".join(x) + ". En el resto, mantener 11:30–16:00." if x else "Mantener 11:30–16:00.")
+        tit = "EL PRONÓSTICO COINCIDE PARCIALMENTE CON EL HORARIO"
+        si = [f"a las {ETIQUETA[i]} en {y(v)}" for i, v in sorted((k, v) for k, v in tarde.items() if k)]
+        resto = sum(map(len, tarde.values())) < len(ini)
+        txt = f"Se recomienda iniciar {y(si)}." if si else ""
+        if None in tarde:
+            txt += f" En {y(tarde[None])} no se recomienda quemar."
+        txt = (txt + (" En las demás estaciones se mantiene el horario de 11:30 a 16:00." if tarde and resto else "" if tarde
+                      else "Se mantiene el horario de 11:30 a 16:00.")).strip()
         if alto:
-            txt += f" En {y(alto)}, confirmar el viento en la estación antes de encender."
+            txt += f" En {y(alto)} conviene confirmar el viento en la estación antes de iniciar."
     else:
-        tit, txt = "EL HORARIO COINCIDE: 11:30–16:00", "Mantener el horario establecido."
+        tit, txt = "EL PRONÓSTICO COINCIDE CON EL HORARIO: 11:30–16:00", "Se recomienda mantener el horario establecido."
     import config as c
     rm = c.RESULTADOS / "margen_direccion.csv"
     mg = pd.read_csv(rm).set_index(["estacion", "hora"])["m80"] if rm.exists() else pd.Series(dtype=float)
-    gr = lambda e, h: f" ±{mg[(e, h)]:.0f}°" if (e, h) in mg.index else ""
-    pr = " · ".join(f"{nombres[e]} {100 * g['p'].iloc[0]:.0f} %{gr(e, g['hora'].iloc[0])}" for e, g in p.sort_values("hora").groupby("estacion", sort=False))
-    return {"color": col, "titulo": tit, "texto": txt, "zonas": f"Al inicio, probabilidad favorable y margen de dirección: {pr}." +
-            (f" Atípico: {'; '.join(raras)}." if raras else ""), "raras": raras}
+    gr = lambda e, h: f" (±{mg[(e, h)]:.0f}°)" if (e, h) in mg.index else ""
+    pr = y([f"{100 * g['p'].iloc[0]:.0f} % en {nombres[e]}{gr(e, g['hora'].iloc[0])}" for e, g in p.sort_values("hora").groupby("estacion", sort=False)])
+    return {"color": col, "titulo": tit, "texto": txt, "zonas": f"Al inicio, la probabilidad de viento favorable es de {pr}. Entre paréntesis, el margen de dirección." +
+            (f" Condiciones atípicas: {'; '.join(raras)}." if raras else ""), "raras": raras}

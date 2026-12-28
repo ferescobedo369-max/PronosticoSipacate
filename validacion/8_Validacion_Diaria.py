@@ -65,10 +65,10 @@ def preparar(ahora, series, recientes, prob, tabla, cal=None, frente="no"):
     if cal:        # semáforo: ¿el horario establecido coincide con lo calibrado?
         dec = semaforo.decidir(cal, d["dia"].tz_localize(None), {e: i["nombre"] for e, i in c.ESTACIONES.items()}) or dec
     if frente == "hay":
-        dec = {**dec, "color": "rojo", "titulo": "HAY FRENTE FRÍO: NO CONFIRMAR QUEMAS SIN REVISAR",
-               "texto": "Seguir el protocolo del ICC. Por el viento, sin contar el frente: " + dec["texto"]}
+        dec = {**dec, "color": "rojo", "titulo": "PRESENCIA DE FRENTE FRÍO: QUEMAS SUJETAS A REVISIÓN",
+               "texto": "Se recomienda seguir el protocolo del ICC. Según el viento pronosticado, sin considerar el frente: " + dec["texto"]}
     elif frente == "aprox":
-        dec = {**dec, "color": "amarillo" if dec["color"] == "verde" else dec["color"], "texto": "Se aproxima un frente frío: revisar las estaciones antes de encender. " + dec["texto"]}
+        dec = {**dec, "color": "amarillo" if dec["color"] == "verde" else dec["color"], "texto": "Frente frío en las cercanías: se recomienda revisar las estaciones antes de iniciar. " + dec["texto"]}
     return {"ahora": ahora, "hoy": hoy, "corridas": corridas, "series": series, "prob": prob, "dias": dias,
             "dia_eval": dia_eval, "eval_t": eval_t, "resumen": m.resumen(tabla), "relacion": rel,
             "decision": dec, "dia_dec": d["dia"], "cal": pc,
@@ -79,19 +79,18 @@ def marcador(e):
     if not e or e["Titular"]["dias"] < 3:
         return []
     a, b = e["ECMWF original"], e["Titular"]
-    return ["", f"🧪 {b['dias']} días de prueba · error de dirección: original {a['dir']:.0f}°, calibrado {b['dir']:.0f}° · "
-                f"velocidad: {a['vel']:.1f} y {b['vel']:.1f} km/h"]
+    return ["", f"En {b['dias']} días de prueba, el error de dirección fue de {a['dir']:.0f}° en el ECMWF original y {b['dir']:.0f}° en el calibrado; "
+                f"el de velocidad, de {a['vel']:.1f} y {b['vel']:.1f} km/h."]
 
 
 def pie(x):
-    icono = {"verde": "🟢", "amarillo": "🟡", "rojo": "🔴", "gris": "❔"}[x["decision"]["color"]]
     r, d = x["relacion"], x["decision"]
     raras = d.get("raras") or []
-    zonas = d["zonas"].split(" Atípico:")[0]
+    zonas = d["zonas"].split(" Condiciones atípicas:")[0]
     return "\n".join([f"VALIDACIÓN {x['ahora']:%d/%m/%Y %H:%M} · uso interno", "",
-                      f"{icono} {grafica.fecha(x['dia_dec'])}: {d['titulo']}", f"👉 {d['texto']}", zonas,
-                      *([f"⚠️ Condiciones atípicas: {'; '.join(raras)}."] if raras else []), "",
-                      f"📊 ¿El ECMWF coincidió con las estaciones? {r['nivel']}. {r['texto']}", *marcador(x["marcador"]), "",
+                      f"{grafica.fecha(x['dia_dec'])}: {d['titulo']}", d["texto"], zonas,
+                      *([f"Condiciones atípicas: {'; '.join(raras)}."] if raras else []), "",
+                      f"Sobre el ECMWF original: {r['texto'][0].lower() + r['texto'][1:]}", *marcador(x["marcador"]), "",
                       interpretacion.AVISO])
 
 
@@ -114,15 +113,17 @@ def enviar_avance(ahora, series, recientes, prob, tabla, cal):
         print(a.pivot_table(index="hora", columns=["modelo", "estacion"], values="error_dir").round(0).to_string())
         k, o = a[a["modelo"] == "Titular"], a[a["modelo"] == "ECMWF original"]
         rel = {"nivel": interpretacion._nivel(100 * k["acierto"].mean(), k["error_dir"].mean()),
-               "texto": f"De 9:00 a {k['hora'].max()}:00 el calibrado acertó {k['acierto'].sum():.0f} de {len(k)} horas-estación (ECMWF: {o['acierto'].sum():.0f}). "
-                        f"Error de dirección: {k['error_dir'].mean():.0f}° (ECMWF {o['error_dir'].mean():.0f}°). "
-                        f"Error de velocidad: {k['error_vel'].mean():.1f} km/h (ECMWF {o['error_vel'].mean():.1f})."}
+               "texto": f"De 9:00 a {k['hora'].max()}:00 el calibrado acertó en {k['acierto'].sum():.0f} de {len(k)} horas comparadas y el ECMWF en {o['acierto'].sum():.0f}. "
+                        f"En dirección la diferencia es de {k['error_dir'].mean():.0f}° (ECMWF {o['error_dir'].mean():.0f}°) "
+                        f"y en velocidad de {k['error_vel'].mean():.1f} km/h (ECMWF {o['error_vel'].mean():.1f})."}
         tar = {e: f"{q['acierto'].sum():.0f} de {len(q)} h" for e, q in k.groupby("estacion")}
-    x |= {"relacion": rel, "titulo_rel": "¿Va pegando el pronóstico calibrado hoy?", "avance": tar}
+    rel["frase"] = {"SÍ": "El pronóstico calibrado va coincidiendo con lo que miden las estaciones.", "PARCIAL": "El pronóstico calibrado va coincidiendo solo en parte con las estaciones.",
+                    "NO": "El pronóstico calibrado no está coincidiendo con las estaciones."}.get(rel["nivel"], "")
+    x |= {"relacion": rel, "titulo_rel": "Coincidencia del pronóstico calibrado con lo medido", "avance": tar}
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "avance.png"
         grafica.diaria(x, p)
-        telegram.imagen(p, f"AVANCE {ahora:%d/%m/%Y %H:%M} · uso interno\n¿Va pegando? {rel['nivel']}. {rel['texto']}")
+        telegram.imagen(p, f"AVANCE DEL DÍA {ahora:%d/%m/%Y %H:%M} · uso interno\n{rel['frase']} {rel['texto']}")
 
 
 def main():
@@ -156,15 +157,15 @@ def main():
         fr = frentes.revisar(ahora, tmp)
         x = preparar(ahora, series, recientes, prob, tabla, cal, fr["estado"])
         ef = (frentes.cambio_direccion(cal, x["dia_dec"].tz_localize(None), {e: i["nombre"] for e, i in c.ESTACIONES.items()})
-              if cal else ["Hoy no hay pronóstico calibrado."])
+              if cal else ["No se dispone de pronóstico calibrado para este día."])
         telegram.texto(frentes.mensaje(fr, ahora, grafica.fecha(x["dia_dec"]), ef))
         for ruta, leyenda in fr["imagenes"]:
             telegram.imagen(ruta, leyenda)
     if not cal:
-        aviso = " ".join(filter(None, [aviso, "Hoy no hay pronóstico calibrado: se usa el original."]))
+        aviso = " ".join(filter(None, [aviso, "No se dispone de pronóstico calibrado para este día; se presenta el original."]))
     if x["corridas"][0] is None:
         print("AVISO: falta el pronóstico de hoy en main.")
-        aviso = " ".join(filter(None, [aviso, "Falta el pronóstico de hoy en main."]))
+        aviso = " ".join(filter(None, [aviso, "No se dispone del pronóstico ECMWF de este día."]))
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "validacion.png"
         grafica.diaria(x, p)
@@ -172,8 +173,8 @@ def main():
         if cal:
             q = Path(tmp) / "estaciones.png"
             grafica.por_estacion(x, cal["pred"], q)
-            telegram.imagen(q, "Dirección y velocidad por estación: puntos = medido, línea punteada = ECMWF original, "
-                               "línea gruesa = calibrado, franja = rango esperado.")
+            telegram.imagen(q, "Dirección y velocidad del viento por estación. Los puntos corresponden a lo medido, la línea punteada al ECMWF original, "
+                               "la línea gruesa al pronóstico calibrado y la franja al rango esperado.")
 
 
 if __name__ == "__main__":

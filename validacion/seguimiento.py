@@ -140,8 +140,8 @@ def revisar_modelo(hoy, obs):
         if gana:
             mos.guardar(asp, "titular")
             tit = asp
-        aviso = ("El modelo se actualizó: la versión nueva tuvo menos error en los últimos días." if gana
-                 else "Se probó una versión nueva del modelo, no mejoró y se mantiene la actual.")
+        aviso = ("se actualizó la versión, que presentó menor error en los últimos días." if gana
+                 else "se evaluó una versión nueva, que no presentó mejora; se mantiene la actual.")
     elif (hoy - tit["hasta"]).days < CICLO:
         return None
     nuevo = mos.ajustar_final(mos.preparar(obs), "Estaciones + ECMWF", hoy, tit["bases"])

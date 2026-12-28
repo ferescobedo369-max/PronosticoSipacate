@@ -86,8 +86,8 @@ def diaria(x, ruta, marca=None):
     tono = {"SÍ": VERDE, "PARCIAL": AMARILLO, "NO": ROJO, "verde": VERDE, "amarillo": AMARILLO, "rojo": ROJO}
     rel, dec = x["relacion"], x["decision"]
     for x0, w, col, enc, tit, cuerpo in (
-            (.03, .42, tono.get(rel["nivel"], GRIS), x.get("titulo_rel", "¿El pronóstico tiene relación con las estaciones?"), rel["nivel"], [rel["texto"]]),
-            (.46, .515, tono.get(dec["color"], GRIS), f"Decisión sugerida para el {fecha(x['dia_dec']).lower()}", dec["titulo"], [dec["texto"], dec["zonas"]])):
+            (.03, .42, tono.get(rel["nivel"], GRIS), x.get("titulo_rel", "Relación entre el pronóstico y las estaciones"), rel["nivel"], [rel["texto"]]),
+            (.46, .515, tono.get(dec["color"], GRIS), f"Recomendación para el {fecha(x['dia_dec']).lower()}", dec["titulo"], [dec["texto"], dec["zonas"]])):
         b = fig.add_axes([x0, .85, w, .093])
         b.axis("off")
         b.set(xlim=(0, 1), ylim=(0, 1))
@@ -95,8 +95,11 @@ def diaria(x, ruta, marca=None):
         b.add_patch(plt.Rectangle((0, 0), .012, 1, fc=col, ec="none"))
         b.text(.035, .87, enc, fontsize=12, color=GRIS, va="center")
         b.text(.035, .65, tit, fontsize=18, weight="bold", va="center")
-        lin = [z for q in cuerpo if q for z in textwrap.wrap(q, int(w * 200))]
-        b.text(.035, .48, "\n".join(lin), fontsize=12, va="top", linespacing=1.35)
+        for tam in (12, 11.3, 10.6, 10, 9.4, 8.8):       # la letra se ajusta para que el texto quepa en el recuadro
+            lin = [z for q in cuerpo if q for z in textwrap.wrap(q, int(w * 195 * 12 / tam))]
+            if len(lin) * tam <= 47:
+                break
+        b.text(.035, .5, "\n".join(lin), fontsize=tam, va="top", linespacing=1.3)
 
     # Leyenda, con el estado de cada estación
     ley = [Line2D([], [], color=OSCURO, lw=2, label="ECMWF original de hoy"),
@@ -136,7 +139,7 @@ def diaria(x, ruta, marca=None):
     a1.set_ylim(-180, 180)
     a1.set_yticks([-180, -135, -90, -45, 0, 45, 90, 135, 180],
                   ["Sur · Pacífico", "Suroeste", "Oeste", "Noroeste", "Norte · tierra", "Noreste", "Este", "Sureste", "Sur · Pacífico"])
-    _titulo(a1, "1. Hacia dónde va el viento (10 m)", "Franja verde: favorable, hacia tierra adentro")
+    _titulo(a1, "1. Dirección hacia donde va el viento (10 m)", "Franja verde: favorable, hacia tierra adentro")
     a1.text(x["ahora"], 176, " Ahora", color=ROJO, fontsize=11, weight="bold", va="top", ha="left")
     for k in range(3):
         a1.text(hoy + pd.Timedelta(hours=24 * k + 12), -207, fecha(hoy + pd.DateOffset(days=k)), fontsize=12, weight="bold",
@@ -177,7 +180,7 @@ def diaria(x, ruta, marca=None):
         b, w = a.get_position(), .183
         a.set_position([.03 + i * (w + .0075), b.y0, w, b.height])
     av = x.get("avance")
-    _tarjeta(t[0], f"Acierto {fecha(x['dia_eval']).lower()}" if av is None else f"Hoy hasta las {x['ahora']:%H:%M}")
+    _tarjeta(t[0], f"Acierto {fecha(x['dia_eval']).lower()}" if av is None else f"Avance hasta las {x['ahora']:%H:%M}")
     for j, (e, i) in enumerate(c.ESTACIONES.items()):
         y = .68 - j * .2
         f = x["eval_t"][x["eval_t"]["estacion"] == e] if len(x["eval_t"]) else []
