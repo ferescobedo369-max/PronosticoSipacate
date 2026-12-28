@@ -258,3 +258,46 @@ def analisis(t, horarias, ruta):
         q.grid(axis="y", color=TENUE); q.set_axisbelow(True); q.tick_params(length=0)
     fig.savefig(ruta)
     plt.close(fig)
+
+
+def calibracion(t, ev, br, ruta):
+    """Original contra calibrado, con predicciones fuera de muestra."""
+    fig, ax = plt.subplots(2, 2, figsize=(16, 12), dpi=100)
+    fig.subplots_adjust(left=.06, right=.97, top=.86, bottom=.07, hspace=.4, wspace=.16)
+    fig.text(.03, .965, "CALIBRACIÓN EN PRUEBA · ¿Mejora al pronóstico original?", fontsize=21, weight="bold", va="center")
+    fig.text(.03, .93, f"{t['dia'].nunique()} días, ventana 12:00–16:00, 3 estaciones · cada semana se predijo sin usarla para calibrar · uso interno",
+             fontsize=13, color=GRIS, va="center")
+    g = ev[ev["periodo"] == "todo"].reset_index(drop=True)
+    col = [VERDE if n == "Calibrado" else "#9aa4ae" for n in g["modelo"]]
+    nom = [n.replace(" ", "\n", 1) for n in g["modelo"]]
+    for a, k, tit, sub in ((ax[0, 0], "avisadas", "Horas no favorables que avisó", f"Más es mejor · hubo {g['malas'][0]}"),
+                           (ax[0, 1], "falsas", "Falsas alarmas (horas)", f"Menos es mejor · de {g['horas'][0]} horas")):
+        a.bar(nom, g[k], .55, color=col)
+        for i, v in enumerate(g[k]):
+            a.text(i, v, f"{v}", ha="center", va="bottom", fontsize=14, weight="bold")
+        a.set_ylim(0, max(g["malas"][0] if k == "avisadas" else 0, g[k].max() * 1.15, 1))
+        _titulo(a, tit, sub)
+    a = ax[1, 0]
+    b = pd.cut(t["p_cal"], [0, .5, .7, .8, .9, .95, .98, 1.0001], right=False)
+    q = t.groupby(b, observed=True).agg(p=("p_cal", "mean"), y=("y", "mean"), n=("y", "size"))
+    a.plot([0, 100], [0, 100], color="#b8bec6", ls="--")
+    a.plot(100 * q["p"], 100 * q["y"], "-o", color=VERDE, ms=9, lw=2)
+    for p, y, n in zip(100 * q["p"], 100 * q["y"], q["n"]):
+        a.annotate(f"{n} h", (p, y), xytext=(9, -13), textcoords="offset points", fontsize=10, color=GRIS)
+    a.set(xlim=(0, 104), ylim=(0, 104))
+    a.set_xlabel("Probabilidad calibrada (%)", color=GRIS); a.set_ylabel("Favorable de verdad (%)", color=GRIS)
+    _titulo(a, "¿La probabilidad es creíble?", "Ideal: sobre la línea gris")
+    a = ax[1, 1]
+    val = [(t["pro_vel"] - t["vel_obs"]).abs().mean(), (t["vel_cal"] - t["vel_obs"]).abs().mean(), br["antes"].mean(), br["despues"].mean()]
+    a.barh([3.2, 2.4, 1, .2], [100, 100 * val[1] / val[0], 100, 100 * val[3] / val[2]], .7, color=["#9aa4ae", VERDE] * 2)
+    for y, v, w, u in zip([3.2, 2.4, 1, .2], val, [100, 100 * val[1] / val[0], 100, 100 * val[3] / val[2]], ["km/h", "km/h", "h", "h"]):
+        a.text(w + 1.5, y, f"{v:.1f} {u}", va="center", fontsize=13, weight="bold")
+    a.set_yticks([3.2, 2.4, 1, .2], ["Velocidad\noriginal", "Velocidad\ncalibrada", "Hora de brisa\noriginal", "Hora de brisa\ncorregida"])
+    a.set(xlim=(0, 125)); a.set_xticks([])
+    _titulo(a, "Error medio", "Menos es mejor")
+    for q in ax.flat:
+        q.tick_params(length=0); q.set_axisbelow(True)
+    for q in ax[0]:
+        q.grid(axis="y", color=TENUE)
+    fig.savefig(ruta)
+    plt.close(fig)

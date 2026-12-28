@@ -1,4 +1,4 @@
-"""Histórico. Uso: python 7_Validacion_Historica.py descargar | analizar"""
+"""Histórico. Uso: python 7_Validacion_Historica.py descargar | analizar | calibrar"""
 import sys
 import tempfile
 import time
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import calibracion
 import config as c
 import grafica
 import metricas as m
@@ -71,8 +72,25 @@ def analizar():
     telegram.texto("\n".join(lineas))
 
 
+def calibrar():
+    horarias = {e: redmet.por_hora(redmet.leer(e)) for e in c.ESTACIONES}
+    ayer = pd.Timestamp.now(tz=c.TZ).normalize() - pd.DateOffset(days=0 if pd.Timestamp.now(tz=c.TZ).hour > 17 else 1)
+    t, ev, br = calibracion.entrenar(horarias, ayer)
+    print(ev.to_string(index=False))            # solo conteos agregados
+    print(f"Error de velocidad: {(t['pro_vel'] - t['vel_obs']).abs().mean():.1f} -> {(t['vel_cal'] - t['vel_obs']).abs().mean():.1f} km/h")
+    print(f"Error de la brisa: {br['antes'].mean():.1f} -> {br['despues'].mean():.1f} h")
+    g = ev[ev["periodo"] == "todo"].set_index("modelo")
+    o, k = g.loc["Pronóstico original"], g.loc["Calibrado"]
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "calibracion.png"
+        grafica.calibracion(t, ev, br, p)
+        telegram.imagen(p, f"CALIBRACIÓN en prueba · {t['dia'].nunique()} días, evaluada con días que el modelo no usó\n"
+                           f"Horas no favorables avisadas: original {o['avisadas']} de {o['malas']}, calibrado {k['avisadas']} de {k['malas']}\n"
+                           f"Falsas alarmas: original {o['falsas']}, calibrado {k['falsas']} (de {k['horas']} horas)")
+
+
 if __name__ == "__main__":
-    accion = {"descargar": descargar, "analizar": analizar}.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    accion = {"descargar": descargar, "analizar": analizar, "calibrar": calibrar}.get(sys.argv[1] if len(sys.argv) > 1 else "")
     if not accion:
-        sys.exit("Uso: descargar | analizar")
+        sys.exit("Uso: descargar | analizar | calibrar")
     correr(accion)

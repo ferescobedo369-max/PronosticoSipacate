@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import calibracion
 import config as c
 import ensamble
 import grafica
@@ -85,10 +86,16 @@ def main():
     if x["corridas"][0] is None:
         print("AVISO: falta el pronóstico de hoy en main.")
         aviso = " ".join(filter(None, [aviso, "Falta el pronóstico de hoy en main."]))
+    prueba = ""
+    if ahora.hour < c.VENTANA[0]:        # solo cuenta si se predice antes de la ventana
+        pc = calibracion.predecir(recientes, hoy)
+        if pc is not None:
+            calibracion.registrar(pc)
+            prueba = "\n\n" + calibracion.linea(pc, calibracion.marcador({e: redmet.por_hora(s) for e, s in series.items()}))
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "validacion.png"
         grafica.diaria(x, p)
-        telegram.imagen(p, pie(x) + (f"\nAviso: {aviso}" if aviso else ""))
+        telegram.imagen(p, pie(x) + prueba + (f"\nAviso: {aviso}" if aviso else ""))
 
 
 if __name__ == "__main__":
