@@ -70,7 +70,8 @@ jobs:
           if find validacion/datos -type f ! -name '*.csv.enc' ! -name '.gitkeep' | grep -q .; then
             echo "Hay un archivo sin cifrar en validacion/datos: no se guarda nada."; exit 1
           fi
-          git add validacion/datos validacion/resultados
+          mkdir -p validacion/corridas validacion/modelos
+          git add validacion/datos validacion/resultados validacion/corridas validacion/modelos
           if git diff --staged --quiet; then echo "Sin cambios que guardar"; exit 0; fi
           git config user.name 'actions-user'
           git config user.email 'action@github.com'

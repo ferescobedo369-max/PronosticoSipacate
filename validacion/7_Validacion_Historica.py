@@ -8,6 +8,7 @@ import pandas as pd
 
 import calibracion
 import config as c
+import corridas
 import grafica
 import metricas as m
 import redmet
@@ -72,6 +73,13 @@ def analizar():
     telegram.texto("\n".join(lineas))
 
 
+def bajar_corridas():
+    f = corridas.actualizar(pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize())
+    d = corridas.leer()
+    print(f"Corridas guardadas: {d['corrida'].nunique()}. No disponibles: {len(f)} {f[:15]}")
+    print("Porcentaje sin dato por variable:", (100 * d.isna().mean()).round(1).to_dict())
+
+
 def calibrar():
     horarias = {e: redmet.por_hora(redmet.leer(e)) for e in c.ESTACIONES}
     ayer = pd.Timestamp.now(tz=c.TZ).normalize() - pd.DateOffset(days=0 if pd.Timestamp.now(tz=c.TZ).hour > 17 else 1)
@@ -90,7 +98,7 @@ def calibrar():
 
 
 if __name__ == "__main__":
-    accion = {"descargar": descargar, "analizar": analizar, "calibrar": calibrar}.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    accion = {"descargar": descargar, "analizar": analizar, "calibrar": calibrar, "corridas": bajar_corridas}.get(sys.argv[1] if len(sys.argv) > 1 else "")
     if not accion:
         sys.exit("Uso: descargar | analizar | calibrar")
     correr(accion)
