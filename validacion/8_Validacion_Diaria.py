@@ -9,6 +9,7 @@ import pandas as pd
 
 import config as c
 import ensamble
+import frentes
 import grafica
 import interpretacion
 import metricas as m
@@ -39,7 +40,7 @@ def del_calibrado(cal):
     return q
 
 
-def preparar(ahora, series, recientes, prob, tabla, cal=None):
+def preparar(ahora, series, recientes, prob, tabla, cal=None, frente="no"):
     """Reúne lo que muestran la imagen y el pie.
     Por la mañana evalúa la ventana de ayer y decide para hoy; después de las 16:00, evalúa hoy y decide para mañana."""
     hoy = ahora.normalize()
@@ -63,6 +64,11 @@ def preparar(ahora, series, recientes, prob, tabla, cal=None):
     dec = interpretacion.decidir(corridas[0] if pc is None else pc, d["prob"], d["dia"], rel["nivel"], d["desacuerdo"], pc is not None)
     if cal:        # semáforo: ¿el horario establecido coincide con lo calibrado?
         dec = semaforo.decidir(cal, d["dia"].tz_localize(None), {e: i["nombre"] for e, i in c.ESTACIONES.items()}) or dec
+    if frente == "hay":
+        dec = {**dec, "color": "rojo", "titulo": "HAY FRENTE FRÍO: NO CONFIRMAR QUEMAS SIN REVISAR",
+               "texto": "Seguir el protocolo del ICC. Por el viento, sin contar el frente: " + dec["texto"]}
+    elif frente == "aprox":
+        dec = {**dec, "color": "amarillo" if dec["color"] == "verde" else dec["color"], "texto": "Se aproxima un frente frío: revisar las estaciones antes de encender. " + dec["texto"]}
     return {"ahora": ahora, "hoy": hoy, "corridas": corridas, "series": series, "prob": prob, "dias": dias,
             "dia_eval": dia_eval, "eval_t": eval_t, "resumen": m.resumen(tabla), "relacion": rel,
             "decision": dec, "dia_dec": d["dia"], "cal": pc,
@@ -114,7 +120,14 @@ def main():
     dia, ya = hoy.tz_localize(None), ahora.tz_localize(None)
     cal = seguimiento.pronosticar(dia, ya)
     nota = seguimiento.revisar_modelo(dia, cal["obs"]) if cal else None
-    x = preparar(ahora, series, recientes, prob, tabla, cal)
+    with tempfile.TemporaryDirectory() as tmp:      # 1) frente frío: mensaje, mapa NOAA e imagen del INSIVUMEH
+        fr = frentes.revisar(ahora, tmp)
+        x = preparar(ahora, series, recientes, prob, tabla, cal, fr["estado"])
+        ef = (frentes.cambio_direccion(cal, x["dia_dec"].tz_localize(None), {e: i["nombre"] for e, i in c.ESTACIONES.items()})
+              if cal else ["Hoy no hay pronóstico calibrado."])
+        telegram.texto(frentes.mensaje(fr, ahora, grafica.fecha(x["dia_dec"]), ef))
+        for ruta, leyenda in fr["imagenes"]:
+            telegram.imagen(ruta, leyenda)
     if not cal:
         aviso = " ".join(filter(None, [aviso, "Hoy no hay pronóstico calibrado: se usa el original."]))
     if x["corridas"][0] is None:

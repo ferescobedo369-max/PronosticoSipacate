@@ -26,6 +26,7 @@ jobs:
       contents: write
       actions: read        # para saber si el ICC emitio una alerta
     env:
+      DIR_FRENTES: ${{ github.workspace }}/_frentes
       DIR_PRONOSTICOS: ${{ github.workspace }}/_main/2_Results
     steps:
       - name: Descargar codigo de la rama validacion
@@ -43,6 +44,17 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             2_Results/**/Area_forecast_mean_median_*.csv
+            /6_Alertas_Telegram.py
+
+      - name: Descargar las funciones de frentes frios (solo lectura)
+        uses: actions/checkout@v4
+        with:
+          ref: validacion-frentes
+          path: _frentes
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /8_Validacion_Frentes.py
             /6_Alertas_Telegram.py
 
       - name: Instalar Python
