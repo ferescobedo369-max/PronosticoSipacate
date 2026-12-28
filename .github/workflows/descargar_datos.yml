@@ -1,0 +1,29 @@
+name: Descargar datos REDMET (rama datos)
+on:
+  push:
+    branches: [datos]
+    paths: ['descargar.py']
+jobs:
+  descargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: datos}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -q pandas requests cryptography
+      - name: Descargar y cifrar
+        env:
+          REDMET_USER: ${{ secrets.REDMET_USER }}
+          REDMET_PASS: ${{ secrets.REDMET_PASS }}
+          CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}
+        run: python -u descargar.py
+      - name: Guardar solo archivos cifrados
+        run: |
+          if find historico -type f ! -name '*.enc' | grep -q .; then echo "Hay un archivo sin cifrar: no se guarda."; exit 1; fi
+          git config user.name 'actions-user'; git config user.email 'action@github.com'
+          git add historico
+          git diff --staged --quiet || { git commit -q -m "Datos: historico REDMET cifrado"; git push -q origin HEAD:datos; }
