@@ -1,13 +1,18 @@
 name: Validacion diaria (REDMET)
 
 # Corre SOLO en la rama validacion y envia la imagen SOLO al chat personal.
-# Los horarios (cron) de GitHub solo funcionan desde main: para que salga sola a las 17:00
+# Los horarios (cron) de GitHub solo funcionan desde main: para que salga sola a las 8:00
 # hace falta un lanzador en main. Sin el, se lanza cambiando validacion/CORRER_DIARIA.txt.
 on:
   push:
     branches: [validacion]
     paths: ['validacion/CORRER_DIARIA.txt']
   workflow_dispatch:
+    inputs:
+      esperar_hasta:
+        description: 'Hora de Guatemala para enviar (ej. 08:00). Vacio = de inmediato'
+        required: false
+        default: ''
 
 concurrency:
   group: validacion
@@ -16,7 +21,7 @@ concurrency:
 jobs:
   diaria:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     permissions:
       contents: write
     env:
@@ -50,6 +55,7 @@ jobs:
 
       - name: Comparar y enviar la imagen
         env:
+          ESPERAR_HASTA: ${{ inputs.esperar_hasta }}
           REDMET_USER: ${{ secrets.REDMET_USER }}
           REDMET_PASS: ${{ secrets.REDMET_PASS }}
           CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}

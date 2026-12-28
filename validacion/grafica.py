@@ -3,6 +3,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import textwrap
+
 import numpy as np
 import pandas as pd
 from matplotlib import font_manager
@@ -70,14 +72,30 @@ def _tarjeta(ax, titulo):
 
 
 def diaria(x, ruta, marca=None):
-    fig = plt.figure(figsize=(16, 17.6), dpi=100, facecolor="white")
-    gs = fig.add_gridspec(4, 1, height_ratios=[4.6, 3.1, 1.9, 2.5], left=.105, right=.975, top=.862, bottom=.02, hspace=.3)
+    fig = plt.figure(figsize=(16, 19.4), dpi=100, facecolor="white")
+    gs = fig.add_gridspec(4, 1, height_ratios=[4.6, 3.1, 1.9, 2.5], left=.105, right=.975, top=.765, bottom=.018, hspace=.3)
     a1, a2, a3 = (fig.add_subplot(gs[i]) for i in range(3))
     hoy, corr = x["hoy"], x["corridas"]
-    fig.text(.03, .977, "VALIDACIÓN · Pronóstico Open-Meteo (ECMWF) vs. estaciones REDMET", fontsize=21, weight="bold", va="center")
-    fig.text(.03, .956, f"Generado el {fecha(x['ahora']).lower()} de {x['ahora']:%Y} a las {x['ahora']:%H:%M} · uso interno"
+    fig.text(.03, .979, "VALIDACIÓN · Pronóstico Open-Meteo (ECMWF) vs. estaciones REDMET", fontsize=21, weight="bold", va="center")
+    fig.text(.03, .96, f"Generado el {fecha(x['ahora']).lower()} de {x['ahora']:%Y} a las {x['ahora']:%H:%M} · uso interno"
              + (f"   |   {marca}" if marca else ""), fontsize=13, color=ROJO if marca else GRIS, va="center",
              weight="bold" if marca else "normal")
+
+    # Lo principal: relación y decisión
+    tono = {"SÍ": VERDE, "PARCIAL": AMARILLO, "NO": ROJO, "verde": VERDE, "amarillo": AMARILLO, "rojo": ROJO}
+    rel, dec = x["relacion"], x["decision"]
+    for x0, w, col, enc, tit, cuerpo in (
+            (.03, .42, tono.get(rel["nivel"], GRIS), "¿El pronóstico tiene relación con las estaciones?", rel["nivel"], [rel["texto"]]),
+            (.46, .515, tono.get(dec["color"], GRIS), f"Decisión sugerida para el {fecha(x['dia_dec']).lower()}", dec["titulo"], [dec["texto"], dec["zonas"]])):
+        b = fig.add_axes([x0, .85, w, .093])
+        b.axis("off")
+        b.set(xlim=(0, 1), ylim=(0, 1))
+        b.add_patch(plt.Rectangle((0, 0), 1, 1, fc="#f6f7f9", ec="#d5dae0", lw=1))
+        b.add_patch(plt.Rectangle((0, 0), .012, 1, fc=col, ec="none"))
+        b.text(.035, .87, enc, fontsize=12, color=GRIS, va="center")
+        b.text(.035, .65, tit, fontsize=18, weight="bold", va="center")
+        lin = [z for q in cuerpo if q for z in textwrap.wrap(q, int(w * 200))]
+        b.text(.035, .48, "\n".join(lin), fontsize=12, va="top", linespacing=1.35)
 
     # Leyenda, con el estado de cada estación
     ley = [Line2D([], [], color=OSCURO, lw=3, label="Pronóstico de hoy"),
@@ -92,7 +110,7 @@ def diaria(x, ruta, marca=None):
         ley.append(Line2D([], [], color=i["color"], marker="o", ls="", ms=8, label=i["nombre"] + nota))
     ley += [Patch(color="#f2a03d", alpha=.42, label="Ventana buffer 12:30–15:30"),
             Patch(color="#f2a03d", alpha=.18, label="Climática y prevención 12:00–16:00")]
-    fig.legend(handles=ley, loc="upper left", bbox_to_anchor=(.025, .946), ncol=3, frameon=False, fontsize=11.5, columnspacing=4)
+    fig.legend(handles=ley, loc="upper left", bbox_to_anchor=(.025, .843), ncol=3, frameon=False, fontsize=11.5, columnspacing=4)
 
     # Panel 1: hacia dónde va
     _marco(a1, x)
@@ -145,41 +163,40 @@ def diaria(x, ruta, marca=None):
               loc="lower right", bbox_to_anchor=(1.005, 1.0), ncol=3, frameon=False, fontsize=10.5)
 
     # Panel 4: tarjetas
-    g4 = gs[3].subgridspec(1, 4, wspace=.06)
-    t = [fig.add_subplot(g4[i]) for i in range(4)]
+    g4 = gs[3].subgridspec(1, 5)
+    t = [fig.add_subplot(g4[i]) for i in range(5)]
     for i, a in enumerate(t):      # las tarjetas usan todo el ancho
-        w = .2305
-        b = a.get_position()
-        a.set_position([.03 + i * (w + .0077), b.y0, w, b.height])
-    _tarjeta(t[0], "Hoy en la ventana 12–16 h")
+        b, w = a.get_position(), .183
+        a.set_position([.03 + i * (w + .0075), b.y0, w, b.height])
+    _tarjeta(t[0], f"Acierto {fecha(x['dia_eval']).lower()}")
     for j, (e, i) in enumerate(c.ESTACIONES.items()):
         y = .68 - j * .2
-        f = x["hoy_t"][x["hoy_t"]["estacion"] == e] if len(x["hoy_t"]) else []
-        t[0].plot(.085, y, "o", ms=10, color=i["color"])
-        t[0].text(.14, y, i["nombre"], fontsize=12.5, va="center")
-        t[0].text(.94, y, f"{f.iloc[0]['acierto_pct']:.0f} %" if len(f) else "sin datos", fontsize=17 if len(f) else 12,
+        f = x["eval_t"][x["eval_t"]["estacion"] == e] if len(x["eval_t"]) else []
+        t[0].plot(.09, y, "o", ms=10, color=i["color"])
+        t[0].text(.15, y, i["nombre"], fontsize=12, va="center")
+        t[0].text(.94, y, f"{f.iloc[0]['acierto_pct']:.0f} %" if len(f) else "sin datos", fontsize=16 if len(f) else 11,
                   weight="bold" if len(f) else "normal", color=OSCURO if len(f) else GRIS, va="center", ha="right")
-    t[0].text(.06, .1, "Horas en que coincidió la categoría", fontsize=10, color=GRIS, va="center")
-    for a, y, n in zip(t[1:3], x["futuros"], ("Mañana", "Pasado mañana")):
-        _tarjeta(a, f"{n} · {fecha(y['dia']).lower()}")
+    t[0].text(.06, .1, "Horas que coincidieron, 12–16 h", fontsize=10, color=GRIS, va="center")
+    for a, y in zip(t[1:4], x["dias"]):
+        _tarjeta(a, fecha(y["dia"]))
         cc = {"ALTA": VERDE, "MEDIA": AMARILLO, "BAJA": ROJO}.get(y["confianza"], GRIS)
-        a.text(.06, .64, "s/d" if y["prob"] is None else f"{y['prob']:.0f} %", fontsize=34, weight="bold", va="center")
-        a.text(.5, .64, "favorable\nen la ventana", fontsize=11.5, color=GRIS, va="center")
-        a.plot(.085, .39, "o", ms=12, color=cc)
-        a.text(.14, .39, f"Confianza {y['confianza']}", fontsize=14, weight="bold", va="center")
+        a.text(.06, .65, "s/d" if y["prob"] is None else f"{y['prob']:.0f} %", fontsize=28, weight="bold", va="center")
+        a.text(.94, .65, "favorable\nen la ventana", fontsize=10.5, color=GRIS, va="center", ha="right")
+        a.plot(.09, .41, "o", ms=12, color=cc)
+        a.text(.15, .41, f"Confianza {y['confianza']}", fontsize=13, weight="bold", va="center")
         a.text(.06, .2, "Hora más baja: " + ("s/d" if y["min"] is None else f"{y['min']:.0f} %")
-               + "\nAcierto histórico: " + ("aún sin historial" if y["hist"] is None else f"{y['hist']:.0f} %")
+               + "\nAcierto histórico: " + ("sin historial" if y["hist"] is None else f"{y['hist']:.0f} %")
                + (f"\nLas corridas difieren en {y['desacuerdo']} h" if y["desacuerdo"] else ""), fontsize=10.5, color=GRIS, va="center", linespacing=1.4)
-    _tarjeta(t[3], "Historial")
+    _tarjeta(t[4], "Historial")
     r = x["resumen"]
     if r:
-        t[3].text(.06, .64, f"{r['acierto']:.0f} %", fontsize=34, weight="bold", va="center")
-        t[3].text(.5, .64, f"de acierto\nen {r['dias']} días", fontsize=11.5, color=GRIS, va="center")
-        t[3].text(.06, .27, f"Decir siempre «favorable»: {r['siempre_fav']:.0f} %\n"
-                            f"Horas no favorables: avisó {r['avisadas']} de {r['nofav']}\n"
-                            f"Días con gran variación: {r['gran_var']}", fontsize=11, color=GRIS, va="center", linespacing=1.6)
+        t[4].text(.06, .65, f"{r['acierto']:.0f} %", fontsize=28, weight="bold", va="center")
+        t[4].text(.94, .65, f"de acierto\nen {r['dias']} días", fontsize=10.5, color=GRIS, va="center", ha="right")
+        t[4].text(.06, .27, f"Decir siempre «favorable»: {r['siempre_fav']:.0f} %\n"
+                            f"Horas no favorables:\n   avisó {r['avisadas']} de {r['nofav']}\n"
+                            f"Días con gran variación: {r['gran_var']}", fontsize=10.5, color=GRIS, va="center", linespacing=1.5)
     else:
-        t[3].text(.06, .6, "Aún sin días comparados", fontsize=12, color=GRIS)
+        t[4].text(.06, .6, "Aún sin días comparados", fontsize=11, color=GRIS)
     fig.savefig(ruta)
     plt.close(fig)
 
