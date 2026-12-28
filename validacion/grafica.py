@@ -86,7 +86,7 @@ def diaria(x, ruta, marca=None):
     tono = {"SÍ": VERDE, "PARCIAL": AMARILLO, "NO": ROJO, "verde": VERDE, "amarillo": AMARILLO, "rojo": ROJO}
     rel, dec = x["relacion"], x["decision"]
     for x0, w, col, enc, tit, cuerpo in (
-            (.03, .42, tono.get(rel["nivel"], GRIS), "¿El pronóstico tiene relación con las estaciones?", rel["nivel"], [rel["texto"]]),
+            (.03, .42, tono.get(rel["nivel"], GRIS), x.get("titulo_rel", "¿El pronóstico tiene relación con las estaciones?"), rel["nivel"], [rel["texto"]]),
             (.46, .515, tono.get(dec["color"], GRIS), f"Decisión sugerida para el {fecha(x['dia_dec']).lower()}", dec["titulo"], [dec["texto"], dec["zonas"]])):
         b = fig.add_axes([x0, .85, w, .093])
         b.axis("off")
@@ -176,15 +176,18 @@ def diaria(x, ruta, marca=None):
     for i, a in enumerate(t):      # las tarjetas usan todo el ancho
         b, w = a.get_position(), .183
         a.set_position([.03 + i * (w + .0075), b.y0, w, b.height])
-    _tarjeta(t[0], f"Acierto {fecha(x['dia_eval']).lower()}")
+    av = x.get("avance")
+    _tarjeta(t[0], f"Acierto {fecha(x['dia_eval']).lower()}" if av is None else f"Hoy hasta las {x['ahora']:%H:%M}")
     for j, (e, i) in enumerate(c.ESTACIONES.items()):
         y = .68 - j * .2
         f = x["eval_t"][x["eval_t"]["estacion"] == e] if len(x["eval_t"]) else []
         t[0].plot(.09, y, "o", ms=10, color=i["color"])
         t[0].text(.15, y, i["nombre"], fontsize=12, va="center")
-        t[0].text(.94, y, f"{f.iloc[0]['acierto_pct']:.0f} %" if len(f) else "sin datos", fontsize=16 if len(f) else 11,
+        if av is not None:
+            f = [1] if e in av else []
+        t[0].text(.94, y, "sin datos" if not len(f) else av[e] if av is not None else f"{f.iloc[0]['acierto_pct']:.0f} %", fontsize=16 if len(f) else 11,
                   weight="bold" if len(f) else "normal", color=OSCURO if len(f) else GRIS, va="center", ha="right")
-    t[0].text(.06, .1, "Horas que coincidieron, 12–16 h", fontsize=10, color=GRIS, va="center")
+    t[0].text(.06, .1, "Horas que coincidieron, 12–16 h" if av is None else "Horas acertadas desde las 9:00", fontsize=10, color=GRIS, va="center")
     for a, y in zip(t[1:4], x["dias"]):
         _tarjeta(a, fecha(y["dia"]))
         cc = {"ALTA": VERDE, "MEDIA": AMARILLO, "BAJA": ROJO}.get(y["confianza"], GRIS)

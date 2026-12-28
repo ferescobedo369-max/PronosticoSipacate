@@ -95,6 +95,36 @@ def pie(x):
                       interpretacion.AVISO])
 
 
+def enviar_avance(ahora, series, recientes, prob, tabla, cal):
+    """Solo la imagen principal, con lo medido hoy hasta ahora frente a lo que se dijo a las 8:00."""
+    hoy, ya = ahora.normalize().tz_localize(None), ahora.tz_localize(None)
+    if not cal:
+        raise redmet.ErrorValidacion("Hoy no hay pronóstico calibrado que comparar.")
+    seguimiento.fijar_lo_dicho(cal, hoy)
+    x = preparar(ahora, series, recientes, prob, tabla, cal)
+    a = seguimiento.avance(cal["obs"], hoy, ya)
+    if a is None:
+        rel, tar = {"nivel": "SIN DATOS", "texto": "Las estaciones aún no tienen horas completas para comparar."}, {}
+    else:
+        pd.set_option("display.width", 200)
+        g = a.groupby(["modelo", "estacion"]).agg(horas=("hora", "size"), acierto=("acierto", "sum"), error_dir=("error_dir", "mean"),
+                                                  error_vel=("error_vel", "mean"), sesgo_vel=("sesgo_vel", "mean")).round(1)
+        print("AVANCE DE HOY"); print(g.to_string())
+        print(a[a["modelo"] == "Titular"].pivot(index="hora", columns="estacion", values="acierto").to_string())
+        print(a.pivot_table(index="hora", columns=["modelo", "estacion"], values="error_dir").round(0).to_string())
+        k, o = a[a["modelo"] == "Titular"], a[a["modelo"] == "ECMWF original"]
+        rel = {"nivel": interpretacion._nivel(100 * k["acierto"].mean(), k["error_dir"].mean()),
+               "texto": f"De 9:00 a {k['hora'].max()}:00 el calibrado acertó {k['acierto'].sum():.0f} de {len(k)} horas-estación (ECMWF: {o['acierto'].sum():.0f}). "
+                        f"Error de dirección: {k['error_dir'].mean():.0f}° (ECMWF {o['error_dir'].mean():.0f}°). "
+                        f"Error de velocidad: {k['error_vel'].mean():.1f} km/h (ECMWF {o['error_vel'].mean():.1f})."}
+        tar = {e: f"{q['acierto'].sum():.0f} de {len(q)} h" for e, q in k.groupby("estacion")}
+    x |= {"relacion": rel, "titulo_rel": "¿Va pegando el pronóstico calibrado hoy?", "avance": tar}
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "avance.png"
+        grafica.diaria(x, p)
+        telegram.imagen(p, f"AVANCE {ahora:%d/%m/%Y %H:%M} · uso interno\n¿Va pegando? {rel['nivel']}. {rel['texto']}")
+
+
 def main():
     redmet.exigir_formato()
     esperar(os.environ.get("ESPERAR_HASTA", "").strip())
@@ -119,6 +149,8 @@ def main():
         ensamble.guardar(prob, hoy)
     dia, ya = hoy.tz_localize(None), ahora.tz_localize(None)
     cal = seguimiento.pronosticar(dia, ya)
+    if os.environ.get("MODO", "").strip() == "avance":
+        return enviar_avance(ahora, series, recientes, prob, tabla, cal)
     nota = seguimiento.revisar_modelo(dia, cal["obs"]) if cal else None
     with tempfile.TemporaryDirectory() as tmp:      # 1) frente frío: mensaje, mapa NOAA e imagen del INSIVUMEH
         fr = frentes.revisar(ahora, tmp)

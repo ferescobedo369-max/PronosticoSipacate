@@ -57,6 +57,38 @@ def registrar(r, obs, asp, datos, hoy, ahora):
     n.to_csv(p, index=False)
 
 
+def fijar_lo_dicho(cal, hoy):
+    """Usa lo que se pronosticó esta mañana (ya registrado), no un cálculo nuevo: así la comparación es justa."""
+    p = REGISTRO / f"{hoy:%Y-%m}.csv"
+    if not p.exists():
+        return
+    v = pd.read_csv(p, parse_dates=["corrida", "fecha"])
+    v = v[(v["modelo"] == "Titular") & (v["corrida"] == hoy)].set_index(["fecha", "estacion"])[COL]
+    i = pd.MultiIndex.from_frame(cal["pred"][["fecha", "estacion"]])
+    d = cal["pred"]["vel"].copy()
+    for k in COL:
+        n = v[k].reindex(i).to_numpy()
+        cal["pred"][k] = np.where(np.isnan(n), cal["pred"][k], n)
+    for k in ("rlo", "rhi"):
+        cal["pred"][k] += cal["pred"]["vel"] - d
+
+
+def avance(obs, hoy, ahora):
+    """Cómo va hoy: errores hora por hora de lo dicho esta mañana, solo con horas ya completas."""
+    t = _emparejado(obs, hoy)
+    if t is None:
+        return None
+    t = t[(t["corrida"] == hoy) & (t["lead"] == 0) & (t["fecha"] + pd.Timedelta(minutes=15) <= ahora)]
+    t = t[t["modelo"].isin(["Titular", "ECMWF original"])]
+    if t.empty:
+        return None
+    r = []
+    for n, g in t.groupby("modelo"):
+        q = mos.perdidas(g.rename(columns={k: f"m|{k}" for k in COL}), "m")
+        r.append(g[["estacion", "hora", "modelo", "p"]].assign(error_dir=q["dir"], error_vel=q["vel"], sesgo_vel=q["sesgo"], acierto=1 - q["fallo"]))
+    return pd.concat(r)
+
+
 def _emparejado(obs, desde=None):
     f = sorted(REGISTRO.glob("*.csv"))
     if not f:

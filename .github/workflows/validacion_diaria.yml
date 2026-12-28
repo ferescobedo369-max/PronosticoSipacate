@@ -13,6 +13,10 @@ on:
         description: 'Hora de Guatemala para enviar (ej. 08:00). Vacio = de inmediato'
         required: false
         default: ''
+      modo:
+        description: 'Vacio = mensaje completo. avance = solo la imagen, con lo medido hoy hasta ahora'
+        required: false
+        default: ''
 
 concurrency:
   group: validacion
@@ -71,6 +75,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ESPERAR_HASTA: ${{ inputs.esperar_hasta }}
+          MODO: ${{ inputs.modo }}
           REDMET_USER: ${{ secrets.REDMET_USER }}
           REDMET_PASS: ${{ secrets.REDMET_PASS }}
           CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}
