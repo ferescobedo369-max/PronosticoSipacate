@@ -118,6 +118,11 @@ def main():
         p = Path(tmp) / "validacion.png"
         grafica.diaria(x, p)
         telegram.imagen(p, pie(x) + (f"\nModelo: {nota}" if nota else "") + (f"\nAviso: {aviso}" if aviso else ""))
+        if cal:
+            q = Path(tmp) / "estaciones.png"
+            grafica.por_estacion(x, cal["pred"], q)
+            telegram.imagen(q, "Dirección y velocidad por estación: puntos = medido, línea punteada = ECMWF original, "
+                               "línea gruesa = calibrado, franja = rango esperado.")
 
 
 if __name__ == "__main__":

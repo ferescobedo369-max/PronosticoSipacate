@@ -362,3 +362,56 @@ def pruebas(t, w, sem, f, g, cal, ruta):
         q.tick_params(length=0)
     fig.savefig(ruta)
     plt.close(fig)
+
+
+def por_estacion(x, pred, ruta, marca=None):
+    """Una columna por estación: medido, ECMWF original y calibrado. Arriba dirección, abajo velocidad."""
+    fig, ax = plt.subplots(2, 3, figsize=(16, 12.4), dpi=100, sharex=True, sharey="row")
+    fig.subplots_adjust(left=.085, right=.985, top=.83, bottom=.065, hspace=.13, wspace=.05)
+    fig.text(.03, .968, "VALIDACIÓN POR ESTACIÓN · Medido, ECMWF original y calibrado", fontsize=21, weight="bold", va="center")
+    fig.text(.03, .937, f"{fecha(x['ahora'])} de {x['ahora']:%Y}, {x['ahora']:%H:%M} · uso interno" + (f"   |   {marca}" if marca else ""),
+             fontsize=13, color=ROJO if marca else GRIS, va="center")
+    fig.legend(handles=[Line2D([], [], color="#6b7480", marker="o", ls="", ms=8, label="Medido por la estación (cada 15 min)"),
+                        Line2D([], [], color=OSCURO, lw=2, ls="--", label="ECMWF original"), Line2D([], [], color=CAL, lw=3.5, label="Calibrado"),
+                        Patch(color=CAL, alpha=.18, label="Rango esperado (8 de cada 10 veces)"), Patch(color="#f2a03d", alpha=.3, label="Ventana de quema")],
+               loc="upper left", bbox_to_anchor=(.025, .922), ncol=5, frameon=False, fontsize=11.5, columnspacing=2)
+    tope = 0
+    for j, (e, i) in enumerate(c.ESTACIONES.items()):
+        a, b = ax[:, j]
+        for q in (a, b):
+            _marco(q, x)
+            q.xaxis.set_major_locator(mdates.HourLocator(byhour=(0, 6, 12, 18), tz=c.TZ))
+        p = pred[pred["estacion"] == e].set_index("fecha").sort_index()
+        p.index = p.index.tz_localize(c.TZ)
+        s = x["series"][e]
+        s = s[(s.index >= x["hoy"]) & (s.index <= x["ahora"])]
+        a.axhspan(-90, 90, color=VERDE, alpha=.12, lw=0)
+        o = x["corridas"][0]
+        if o is not None:
+            linea_dir(a, o["dir"], color=OSCURO, lw=1.8, ls="--")
+            b.plot(o.index, o["vel"], color=OSCURO, lw=1.8, ls="--")
+        linea_dir(a, pd.Series(np.rad2deg(np.arctan2(-p["u"], -p["v"])) % 360, index=p.index), color=CAL, lw=3.5)
+        b.fill_between(p.index, p["rlo"].clip(lower=0), p["rhi"], color=CAL, alpha=.18, lw=0)
+        b.plot(p.index, p["vel"], color=CAL, lw=3.5)
+        d = s.dropna()
+        a.plot(d.index, eje_dir(d["dir"]), "o", ms=5, color=i["color"], mec="white", mew=.5, zorder=6)
+        b.plot(s.index, s["vel"], "o", ms=4.5, color=i["color"], mec="white", mew=.5, zorder=6)
+        b.axhline(c.LIMITE_VEL, color=ROJO, lw=1.3, ls="--")
+        tope = max(tope, p["rhi"].max(), 0 if s.empty else np.nan_to_num(s["vel"].max()), 0 if o is None else o["vel"].max())
+        a.set_title(i["nombre"], fontsize=15, weight="bold", loc="left", pad=8)
+        a.set_title("Hacia dónde va el viento", fontsize=11, color=GRIS, loc="right", pad=8)
+        b.set_title("Velocidad a 10 m", fontsize=11, color=GRIS, loc="right", pad=6)
+        if d.empty or x["ahora"] - s["vel"].dropna().index.max() > pd.Timedelta(hours=c.HORAS_SIN_DATOS):
+            u = x["series"][e]["vel"].dropna()
+            b.text(.02, .96, "Sin datos" + (f" desde {u.index.max():%d/%m %H:%M}" if len(u) else ""), transform=b.transAxes, va="top", color=ROJO, fontsize=11.5)
+        for k in range(3):
+            b.text(x["hoy"] + pd.Timedelta(hours=24 * k + 12), -.105, fecha(x["hoy"] + pd.DateOffset(days=k)), transform=b.get_xaxis_transform(),
+                   ha="center", fontsize=11, weight="bold", color=GRIS)
+    ax[0, 0].set_ylim(-180, 180)
+    ax[0, 0].set_yticks([-180, -135, -90, -45, 0, 45, 90, 135, 180],
+                        ["Sur · Pacífico", "Suroeste", "Oeste", "Noroeste", "Norte · tierra", "Noreste", "Este", "Sureste", "Sur · Pacífico"])
+    ax[1, 0].set_ylim(0, tope * 1.12)
+    ax[1, 0].yaxis.set_major_locator(plt.MultipleLocator(5))
+    ax[1, 0].set_ylabel("km/h", color=GRIS)
+    fig.savefig(ruta)
+    plt.close(fig)
