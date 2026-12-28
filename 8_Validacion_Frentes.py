@@ -7,8 +7,8 @@ comparar tres fuentes:
 
   1. Pronóstico ECMWF (Open-Meteo) en Sipacate: viento del norte, presión,
      temperatura y humedad para los próximos días, con una gráfica.
-  2. NOAA – Tropical Weather Discussion (Atlántico y Pacífico Este): frases de los
-     meteorólogos que mencionan frentes fríos cerca de la región.
+  2. NOAA – Posición codificada de los frentes (distancia a Sipacate) y boletines
+     marinos del Golfo y el Caribe.
   3. NOAA – Análisis de superficie (mapa con los frentes dibujados).
 
 Si el modelo detecta un frente, también se muestra la alerta tal como la vería el grupo.
@@ -41,12 +41,18 @@ URL_PRONOSTICO_INSIVUMEH = "https://insivumeh.gob.gt/img/Papa_Bravo/Papa_Noviemb
 USAR_BOLETIN_INSIVUMEH = False
 CLAVES_INSIVUMEH = ["frente frío", "frente frio", "empuje de aire frío", "empuje de aire frio", "aire frío",
                     "vientos del norte", "viento del norte", "nortes", "alta presión", "alta presion"]
-URLS_TWD = {
-    "Atlántico / Golfo": ["https://tgftp.nws.noaa.gov/data/raw/ax/axnt20.knhc.twd.at.txt",
-                          "https://www.nhc.noaa.gov/text/MIATWDAT.shtml"],
-    "Pacífico Este": ["https://tgftp.nws.noaa.gov/data/raw/ax/axpz20.knhc.twd.ep.txt",
-                      "https://www.nhc.noaa.gov/text/MIATWDEP.shtml"],
+# La NOAA puso en pausa la «Tropical Weather Discussion» (1-dic-2026 a mayo de 2027). Desde el 27-dic-2026 se usan
+# los boletines marinos y las posiciones codificadas de los frentes. Todo texto de más de 18 h se descarta.
+URLS_MARINOS = {
+    "Golfo de México": ["https://www.nhc.noaa.gov/text/MIAOFFNT4.shtml",
+                        "https://tgftp.nws.noaa.gov/data/raw/fz/fznt24.knhc.off.nt4.txt"],
+    "Caribe": ["https://www.nhc.noaa.gov/text/MIAOFFNT3.shtml",
+               "https://tgftp.nws.noaa.gov/data/raw/fz/fznt23.knhc.off.nt3.txt"],
 }
+URL_FRENTES_NOAA = "https://www.wpc.ncep.noaa.gov/discussions/codsus"
+SIPACATE = (13.92, 91.15)                # latitud norte, longitud oeste
+KM_CERCA = 900                           # frente a menos de esta distancia = cerca de Guatemala
+HORAS_VIGENCIA = 18
 # Zonas que importan para Guatemala (la NOAA ahora usa "Gulf of America" para el Golfo de México)
 # Zonas CERCANAS a Guatemala: si la NOAA menciona un frente aquí, se avisa para seguimiento
 ZONAS_CERCA = ["yucatan", "campeche", "tehuantepec", "central america", "guatemala", "belize", "honduras",
@@ -468,35 +474,79 @@ def resumen_es(frase):
     return txt
 
 
+def fecha_emision(txt):
+    """'1028 PM EST Sun Dec 27 2026' -> hora de Guatemala (None si no se reconoce)."""
+    m = re.search(r"\b(\d{1,2}?)(\d{2}) (AM|PM) (EST|EDT|CST|CDT|AST) \w{3} (\w{3}) (\d{1,2}) (20\d\d)", txt, re.I)
+    meses = {n: k for k, n in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
+    if not m or m.group(5).title() not in meses:
+        return None
+    dif = {"EST": 5, "EDT": 4, "CST": 6, "CDT": 5, "AST": 4}[m.group(4).upper()]
+    h = int(m.group(1)) % 12 + (12 if m.group(3).upper() == "PM" else 0)
+    t = pd.Timestamp(int(m.group(7)), meses[m.group(5).title()], int(m.group(6)), h, int(m.group(2)), tz="UTC")
+    return (t + pd.Timedelta(hours=dif)).tz_convert(TZ)
+
+
+def vigente(fecha):
+    return fecha is not None and pd.Timestamp.now(tz=TZ) - fecha <= pd.Timedelta(hours=HORAS_VIGENCIA)
+
+
+def distancia_frente(txt):
+    """Km de Sipacate al frente frío o estacionario más cercano, con las posiciones codificadas de la NOAA."""
+    t = re.split(r"\bVALID\b", txt, maxsplit=1)[-1]
+    frentes = [[(int(x[:2]), int(x[2:])) for x in re.findall(r"\d{4,5}", m.group(2))]
+               for m in re.finditer(r"\b(COLD|STNRY|OCFNT)\b((?:\s+(?:WK|MDT|STG|\d{4,5}))+)", t)]
+    if len(frentes) < 3:                                    # formato distinto al esperado
+        return None
+    la0, lo0 = np.deg2rad(SIPACATE)
+    km = []
+    for p in frentes:
+        for a, b in zip(p, p[1:] or p):
+            for k in np.linspace(0, 1, 11):
+                la, lo = np.deg2rad([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k])
+                q = np.sin((la - la0) / 2) ** 2 + np.cos(la) * np.cos(la0) * np.sin((lo - lo0) / 2) ** 2
+                km.append(12742 * np.arcsin(np.sqrt(q)))
+    return float(min(km))
+
+
 def texto_noaa():
-    l = ["2️⃣ <b>NOAA – Discusión del Trópico</b> (meteorólogos del Centro Nacional de Huracanes). "
+    l = ["2️⃣ <b>NOAA – Posición de los frentes y boletines marinos</b>. "
          "Resumen en español; toca el recuadro para ver la traducción y el texto original."]
-    hay = cerca = False
-    for nombre, urls in URLS_TWD.items():
+    hay = cerca = leido = False
+    txt, _ = leer_twd([URL_FRENTES_NOAA])
+    plano = re.sub(r"<[^>]+>", " ", txt) if txt else ""
+    km = distancia_frente(plano) if vigente(fecha_emision(plano)) else None
+    if km is None:
+        l.append("• <b>Posición de los frentes</b>: sin dato vigente; revisar el mapa")
+    else:
+        leido, cerca = True, km <= KM_CERCA
+        l.append(f"• <b>Frente más cercano</b>: a unos {round(km, -1):,.0f} km de Sipacate (el mapa puede dibujarlo más al sur)")
+    for nombre, urls in URLS_MARINOS.items():
         txt, u = leer_twd(urls)
-        if not txt:
-            l.append(f"• <b>{nombre}</b>: no se pudo leer hoy")
+        if not txt or not vigente(fecha_emision(txt)):
+            l.append(f"• <b>{nombre}</b>: no se pudo leer un boletín vigente")
             continue
-        fr = frases_frente(txt)
+        leido = True
+        m = re.search(r"\.SYNOPSIS\.\.\.(.+?)\$\$", txt, re.S)
+        fr = frases_frente(m.group(1)) if m else []
         em = emision_twd(txt)
         l.append(f"• <b>{nombre}</b>" + (f" ({html.escape(em)})" if em else "") + ":")
         if fr:
             hay = True
-            cerca = cerca or any(z in f.lower() for f in fr for z in ZONAS_CERCA)
             for f in fr[:4]:
                 l.append(f"   ▸ <b>{html.escape(resumen_es(f))}</b>")
                 es = traducir(f)
                 detalle = (f"Traducción: {html.escape(es)}\n" if es else "") + f"Original: {html.escape(f)}"
                 l.append(f"<blockquote expandable>{detalle}</blockquote>")
         else:
-            l.append("   sin menciones de frentes fríos cerca de la región")
+            l.append("   sin menciones de frentes fríos")
     if cerca:
-        l.append("→ <b>La NOAA menciona un frente frío cerca de Guatemala</b> (sur del Golfo, Yucatán, "
-                 "Tehuantepec o Centroamérica)")
+        l.append(f"→ <b>La NOAA ubica un frente a menos de {KM_CERCA} km de Sipacate</b>")
     elif hay:
-        l.append("→ La NOAA menciona frentes en el Golfo de México, todavía lejos de Guatemala")
+        l.append("→ La NOAA menciona frentes en la región, todavía lejos de Sipacate")
+    elif leido:
+        l.append("→ La NOAA no menciona frentes fríos cerca")
     else:
-        l.append("→ La NOAA no menciona frentes fríos en la región")
+        l.append("→ <b>Sin información vigente de la NOAA</b>: revisar el mapa antes de decidir")
     return "\n".join(l), hay, cerca
 
 
