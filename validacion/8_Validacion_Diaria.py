@@ -7,13 +7,14 @@ from pathlib import Path
 
 import pandas as pd
 
-import calibracion
 import config as c
 import ensamble
 import grafica
 import interpretacion
 import metricas as m
+import mos
 import redmet
+import seguimiento
 import telegram
 from seguro import correr
 
@@ -27,7 +28,17 @@ def esperar(hora):
             time.sleep(falta)
 
 
-def preparar(ahora, series, recientes, prob, tabla):
+def del_calibrado(cal):
+    """Promedio de las estaciones, por hora: tabla como la del pronóstico original más la probabilidad."""
+    g = cal["pred"].groupby("fecha")
+    q = g[["u", "v", "vel", "p"]].mean()
+    q["dir"], q["pmin"] = mos.rumbo_de(q["u"], q["v"]), g["p"].min()
+    q["vmin"], q["vmax"] = g["vel"].min(), g["vel"].max()
+    q.index = q.index.tz_localize(c.TZ)
+    return q
+
+
+def preparar(ahora, series, recientes, prob, tabla, cal=None):
     """Reúne lo que muestran la imagen y el pie.
     Por la mañana evalúa la ventana de ayer y decide para hoy; después de las 16:00, evalúa hoy y decide para mañana."""
     hoy = ahora.normalize()
@@ -35,20 +46,32 @@ def preparar(ahora, series, recientes, prob, tabla):
     dia_eval, k_dec = (hoy, 1) if tarde else (hoy - pd.DateOffset(days=1), 0)
     corridas = [m.pronostico(hoy - pd.DateOffset(days=k)) for k in range(3)]
     dias = []
+    pc = del_calibrado(cal) if cal else None
+    if pc is not None:          # la probabilidad calibrada con las estaciones reemplaza a la del ensamble
+        prob = pc.assign(prob_favorable=100 * pc["p"], prob_min=100 * pc["pmin"])
     for k in range(3):
         dia = hoy + pd.DateOffset(days=k)
         v = m.ventana(prob, dia)["prob_favorable"] if prob is not None else pd.Series(dtype=float)
         r = m.resumen(tabla[tabla["anticipacion"] == k]) if len(tabla) else None
         hist, des, p = r["acierto"] if r else None, m.desacuerdo(dia, corridas), v.mean() if len(v) else None
-        dias.append({"dia": dia, "prob": p, "min": v.min() if len(v) else None, "hist": hist,
+        dias.append({"dia": dia, "prob": p, "min": (m.ventana(prob, dia)["prob_min"].min() if pc is not None else v.min()) if len(v) else None, "hist": hist,
                      "desacuerdo": des, "confianza": m.confianza(p, hist, des)})
     eval_t = tabla[(tabla["fecha"] == f"{dia_eval:%Y-%m-%d}") & (tabla["anticipacion"] == 0)] if len(tabla) else tabla
     rel = interpretacion.relacion(eval_t, dia_eval, recientes, corridas[0], ahora)
     d = dias[k_dec]
-    dec = interpretacion.decidir(corridas[0], d["prob"], d["dia"], rel["nivel"], d["desacuerdo"])
+    dec = interpretacion.decidir(corridas[0] if pc is None else pc, d["prob"], d["dia"], rel["nivel"], d["desacuerdo"], pc is not None)
     return {"ahora": ahora, "hoy": hoy, "corridas": corridas, "series": series, "prob": prob, "dias": dias,
             "dia_eval": dia_eval, "eval_t": eval_t, "resumen": m.resumen(tabla), "relacion": rel,
-            "decision": dec, "dia_dec": d["dia"]}
+            "decision": dec, "dia_dec": d["dia"], "cal": pc,
+            "marcador": seguimiento.marcador(cal["obs"]) if cal else None}
+
+
+def marcador(e):
+    if not e or e["Titular"]["dias"] < 3:
+        return []
+    a, b = e["ECMWF original"], e["Titular"]
+    return ["", f"🧪 {b['dias']} días de prueba · error de dirección: original {a['dir']:.0f}°, calibrado {b['dir']:.0f}° · "
+                f"velocidad: {a['vel']:.1f} y {b['vel']:.1f} km/h"]
 
 
 def pie(x):
@@ -56,7 +79,7 @@ def pie(x):
     r, d = x["relacion"], x["decision"]
     return "\n".join([f"VALIDACIÓN {x['ahora']:%d/%m/%Y %H:%M} · uso interno", "",
                       f"📊 ¿Hay relación? {r['nivel']}", r["texto"], "",
-                      f"{icono} Decisión para el {grafica.fecha(x['dia_dec']).lower()}: {d['titulo']}", d["texto"], d["zonas"], "",
+                      f"{icono} Decisión para el {grafica.fecha(x['dia_dec']).lower()}: {d['titulo']}", d["texto"], d["zonas"], *marcador(x["marcador"]), "",
                       interpretacion.AVISO])
 
 
@@ -82,20 +105,19 @@ def main():
     prob = ensamble.descargar()
     if prob is not None:
         ensamble.guardar(prob, hoy)
-    x = preparar(ahora, series, recientes, prob, tabla)
+    dia, ya = hoy.tz_localize(None), ahora.tz_localize(None)
+    cal = seguimiento.pronosticar(dia, ya)
+    nota = seguimiento.revisar_modelo(dia, cal["obs"]) if cal else None
+    x = preparar(ahora, series, recientes, prob, tabla, cal)
+    if not cal:
+        aviso = " ".join(filter(None, [aviso, "Hoy no hay pronóstico calibrado: se usa el original."]))
     if x["corridas"][0] is None:
         print("AVISO: falta el pronóstico de hoy en main.")
         aviso = " ".join(filter(None, [aviso, "Falta el pronóstico de hoy en main."]))
-    prueba = ""
-    if ahora.hour < c.VENTANA[0]:        # solo cuenta si se predice antes de la ventana
-        pc = calibracion.predecir(recientes, hoy)
-        if pc is not None:
-            calibracion.registrar(pc)
-            prueba = "\n\n" + calibracion.linea(pc, calibracion.marcador({e: redmet.por_hora(s) for e, s in series.items()}))
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "validacion.png"
         grafica.diaria(x, p)
-        telegram.imagen(p, pie(x) + prueba + (f"\nAviso: {aviso}" if aviso else ""))
+        telegram.imagen(p, pie(x) + (f"\nModelo: {nota}" if nota else "") + (f"\nAviso: {aviso}" if aviso else ""))
 
 
 if __name__ == "__main__":

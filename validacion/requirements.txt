@@ -3,3 +3,4 @@ pandas
 requests
 matplotlib
 cryptography
+scikit-learn==1.9.1

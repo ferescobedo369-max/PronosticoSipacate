@@ -4,7 +4,8 @@ name: Validacion historica (REDMET)
 #   formato   = fase 0: revisa el formato de la API, no guarda nada
 #   descargar = fase 1: baja el historico y lo guarda cifrado
 #   analizar  = fase 2: compara pronosticos y estaciones, y envia el resumen al chat personal
-#   calibrar  = ajusta y evalua la version calibrada (en prueba, no cambia nada del pronostico)
+#   corridas  = baja las corridas ECMWF archivadas desde 2024 (dato publico)
+#   entrenar  = ajusta y examina el pronostico calibrado (en validacion)
 on:
   push:
     branches: [validacion]
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       orden:
-        description: 'formato, descargar, analizar o calibrar'
+        description: 'formato, descargar, analizar, corridas o entrenar'
         required: true
         default: 'formato'
 
@@ -71,7 +72,7 @@ jobs:
             descargar) python 7_Validacion_Historica.py descargar ;;
             analizar)  python 7_Validacion_Historica.py analizar ;;
             corridas)  python 7_Validacion_Historica.py corridas ;;
-            calibrar)  python 7_Validacion_Historica.py calibrar ;;
+            entrenar)  python 7_Validacion_Historica.py entrenar ;;
             *) echo "Orden no reconocida"; exit 1 ;;
           esac
 

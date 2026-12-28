@@ -70,7 +70,7 @@ def tramos(pro, dia, ini, fin):
     return [(x, y) for x, y in res if y - x >= 1]
 
 
-def decidir(pro, prob, dia, nivel_relacion, horas_desacuerdo):
+def decidir(pro, prob, dia, nivel_relacion, horas_desacuerdo, calibrado=False):
     if pro is None or m.ventana(pro, dia).empty:
         return {"color": "gris", "titulo": "SIN PRONÓSTICO", "texto": "Falta el pronóstico de este día: no hay base para decidir.", "zonas": ""}
     v = m.ventana(pro, dia)
@@ -78,23 +78,23 @@ def decidir(pro, prob, dia, nivel_relacion, horas_desacuerdo):
     buf = tramos(pro, dia, *c.VENTANA_BUFFER)
     completo = clim == [tuple(map(float, c.VENTANA))]
     txt = lambda t: " y ".join(f"{hhmm(a)}–{hhmm(b)}" for a, b in t) or "no quemar"
-    viento = f"Viento hacia el {rumbo(v['dir'])}, hasta {v['vel'].max():.0f} km/h"
+    viento = f"{'Pronóstico calibrado: viento' if calibrado else 'Viento'} hacia el {rumbo(v['dir'])}, hasta {v['vel'].max():.0f} km/h"
     pr = "sin dato de probabilidad" if prob is None else f"{prob:.0f} % de probabilidad favorable"
     zonas = f"Buffer: {txt(buf)} · Climática y prevención: {txt(clim)}"
     if not clim or (prob is not None and prob < c.PROB_MEDIA):
         motivo = "va hacia el Pacífico en la ventana" if not clim else "es incierto en la ventana"
         return {"color": "rojo", "titulo": "NO QUEMAR", "texto": f"El viento {motivo} ({pr}).",
                 "zonas": "Ninguna zona recomendable"}
-    if nivel_relacion == "NO":
+    if nivel_relacion == "NO" and not calibrado:
         return {"color": "amarillo", "titulo": "ESPERAR Y VERIFICAR", "zonas": zonas,
                 "texto": f"{viento}, {pr}, pero el pronóstico no coincidió en la última ventana medida. Confirmar con las estaciones antes de encender."}
     if not completo:
         return {"color": "amarillo", "titulo": "QUEMAR SOLO EN EL HORARIO INDICADO", "zonas": zonas,
                 "texto": f"{viento}, {pr}. Fuera de ese horario el viento va hacia el Pacífico."}
-    dudas = [t for si, t in ((prob is None, "no hay dato del ensamble"), (prob is not None and prob < c.PROB_ALTA, "la probabilidad es media"),
-                             (nivel_relacion == "PARCIAL", "el pronóstico coincidió solo en parte"),
+    dudas = [t for si, t in ((prob is None, "no hay dato de probabilidad"), (prob is not None and prob < c.PROB_ALTA, "la probabilidad es media"),
+                             (nivel_relacion == "PARCIAL" and not calibrado, "el pronóstico coincidió solo en parte"),
                              (nivel_relacion == "SIN DATOS", "faltan datos de estaciones"),
-                             (horas_desacuerdo >= c.GV_HORAS_MAL, "las corridas no coinciden")) if si]
+                             (horas_desacuerdo >= c.GV_HORAS_MAL and not calibrado, "las corridas no coinciden")) if si]
     if dudas:
         return {"color": "amarillo", "titulo": "SE PUEDE QUEMAR, CON PRECAUCIÓN", "zonas": zonas,
                 "texto": f"{viento}, {pr}. Precaución porque {' y '.join(dudas)}."}

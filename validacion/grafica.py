@@ -19,6 +19,7 @@ plt.rcParams.update({"font.family": [f for f in ("Arial", "Liberation Sans", "De
                      "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#b8bec6",
                      "xtick.color": "#4a5560", "ytick.color": "#4a5560", "text.color": "#1d2b3a"})
 OSCURO, GRIS, TENUE = "#1d2b3a", "#5b6671", "#e6e9ed"
+CAL = "#0b7a75"
 VERDE, AMARILLO, ROJO = "#2e9e5b", "#e8b526", "#d1403f"
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -98,9 +99,11 @@ def diaria(x, ruta, marca=None):
         b.text(.035, .48, "\n".join(lin), fontsize=12, va="top", linespacing=1.35)
 
     # Leyenda, con el estado de cada estación
-    ley = [Line2D([], [], color=OSCURO, lw=3, label="Pronóstico de hoy"),
+    ley = [Line2D([], [], color=OSCURO, lw=2, label="ECMWF original de hoy"),
            Line2D([], [], color="#7d8791", lw=1.6, ls="--", label="Corrida de ayer"),
            Line2D([], [], color="#7d8791", lw=1.6, ls=":", label="Corrida de hace 2 días")]
+    if x["cal"] is not None:
+        ley.insert(0, Line2D([], [], color=CAL, lw=3.5, label="Pronóstico calibrado"))
     for e, i in c.ESTACIONES.items():
         s = x["series"][e].dropna(subset=["vel"])
         s = s[s.index <= x["ahora"]]
@@ -110,7 +113,7 @@ def diaria(x, ruta, marca=None):
         ley.append(Line2D([], [], color=i["color"], marker="o", ls="", ms=8, label=i["nombre"] + nota))
     ley += [Patch(color="#f2a03d", alpha=.42, label="Ventana buffer 12:30–15:30"),
             Patch(color="#f2a03d", alpha=.18, label="Climática y prevención 12:00–16:00")]
-    fig.legend(handles=ley, loc="upper left", bbox_to_anchor=(.025, .843), ncol=3, frameon=False, fontsize=11.5, columnspacing=4)
+    fig.legend(handles=ley, loc="upper left", bbox_to_anchor=(.025, .843), ncol=3 if x["cal"] is None else 4, frameon=False, fontsize=11.5, columnspacing=2.5)
 
     # Panel 1: hacia dónde va
     _marco(a1, x)
@@ -119,12 +122,17 @@ def diaria(x, ruta, marca=None):
         if corr[k] is not None:
             linea_dir(a1, corr[k]["dir"][corr[k].index >= hoy], color="#7d8791", lw=1.6, ls=est)
     if corr[0] is not None:
-        linea_dir(a1, corr[0]["dir"], color=OSCURO, lw=3)
+        linea_dir(a1, corr[0]["dir"], color=OSCURO, lw=3 if x["cal"] is None else 1.8)
     for e, i in c.ESTACIONES.items():
         s = x["series"][e]
         s = s[(s.index >= hoy) & (s.index <= x["ahora"])].dropna()
         a1.plot(s.index, eje_dir(s["dir"]), "o", ms=5.5, color=i["color"], mec="white", mew=.6)
         a2.plot(s.index, s["vel"], "-", lw=2, color=i["color"])
+    if x["cal"] is not None:
+        q = x["cal"]
+        linea_dir(a1, q["dir"], color=CAL, lw=3.5, zorder=5)
+        a2.fill_between(q.index, q["vmin"], q["vmax"], color=CAL, alpha=.18, lw=0)
+        a2.plot(q.index, q["vel"], color=CAL, lw=3.5, zorder=5)
     a1.set_ylim(-180, 180)
     a1.set_yticks([-180, -135, -90, -45, 0, 45, 90, 135, 180],
                   ["Sur · Pacífico", "Suroeste", "Oeste", "Noroeste", "Norte · tierra", "Noreste", "Este", "Sureste", "Sur · Pacífico"])
@@ -137,7 +145,7 @@ def diaria(x, ruta, marca=None):
     # Panel 2: velocidad
     _marco(a2, x)
     if corr[0] is not None:
-        a2.plot(corr[0].index, corr[0]["vel"], color=OSCURO, lw=3)
+        a2.plot(corr[0].index, corr[0]["vel"], color=OSCURO, lw=3 if x["cal"] is None else 1.8)
         a2.plot(corr[0].index, corr[0]["raf"], color=OSCURO, lw=1.5, ls=(0, (4, 2)))
         p = corr[0]["raf"].iloc[24:].idxmax()
         a2.annotate("Ráfagas pronosticadas", (p, corr[0]["raf"][p]), xytext=(0, 6), textcoords="offset points", ha="center", fontsize=10.5)
@@ -146,7 +154,7 @@ def diaria(x, ruta, marca=None):
             bbox={"fc": "white", "ec": "none", "alpha": .8, "pad": 1})
     a2.set_ylim(0, a2.get_ylim()[1] * 1.08)
     a2.set_ylabel("km/h", color=GRIS)
-    _titulo(a2, "2. Velocidad del viento (10 m)", "Estaciones: lectura de cada 15 min")
+    _titulo(a2, "2. Velocidad del viento (10 m)", "Estaciones: lectura de cada 15 min" + ("" if x["cal"] is None else " · Franja: calibrado de menor a mayor estación"))
 
     # Panel 3: probabilidad
     _marco(a3, x)
@@ -158,7 +166,7 @@ def diaria(x, ruta, marca=None):
         a3.text(.5, .5, "Sin datos del ensamble", transform=a3.transAxes, ha="center", color=GRIS)
     a3.set_ylim(0, 105)
     a3.set_yticks([0, 50, 80, 100], ["0 %", "50 %", "80 %", "100 %"])
-    _titulo(a3, "3. Probabilidad de viento favorable por hora (ensamble ECMWF)")
+    _titulo(a3, "3. Probabilidad de viento favorable por hora (" + ("ensamble ECMWF)" if x["cal"] is None else "calibrada)"))
     a3.legend(handles=[Patch(color=VERDE, label="80 % o más"), Patch(color=AMARILLO, label="50–79 %"), Patch(color=ROJO, label="Menos de 50 %")],
               loc="lower right", bbox_to_anchor=(1.005, 1.0), ncol=3, frameon=False, fontsize=10.5)
 
@@ -260,44 +268,46 @@ def analisis(t, horarias, ruta):
     plt.close(fig)
 
 
-def calibracion(t, ev, br, ruta):
-    """Original contra calibrado, con predicciones fuera de muestra."""
+
+def examen(tab, mej, conf, met, dias, ruta):
+    """Resultado del examen final: calibrado frente a original, climatología y persistencia."""
     fig, ax = plt.subplots(2, 2, figsize=(16, 12), dpi=100)
-    fig.subplots_adjust(left=.06, right=.97, top=.86, bottom=.07, hspace=.4, wspace=.16)
-    fig.text(.03, .965, "CALIBRACIÓN EN PRUEBA · ¿Mejora al pronóstico original?", fontsize=21, weight="bold", va="center")
-    fig.text(.03, .93, f"{t['dia'].nunique()} días, ventana 12:00–16:00, 3 estaciones · cada semana se predijo sin usarla para calibrar · uso interno",
+    fig.subplots_adjust(left=.07, right=.97, top=.86, bottom=.07, hspace=.42, wspace=.2)
+    fig.text(.03, .965, "PRONÓSTICO CALIBRADO CON LAS ESTACIONES · Examen", fontsize=21, weight="bold", va="center")
+    fig.text(.03, .93, f"{dias} días desde jul-2026 que el modelo no usó para aprender · 9:00–17:00 · pronóstico a 3 días · en validación, uso interno",
              fontsize=13, color=GRIS, va="center")
-    g = ev[ev["periodo"] == "todo"].reset_index(drop=True)
-    col = [VERDE if n == "Calibrado" else "#9aa4ae" for n in g["modelo"]]
-    nom = [n.replace(" ", "\n", 1) for n in g["modelo"]]
-    for a, k, tit, sub in ((ax[0, 0], "avisadas", "Horas no favorables que avisó", f"Más es mejor · hubo {g['malas'][0]}"),
-                           (ax[0, 1], "falsas", "Falsas alarmas (horas)", f"Menos es mejor · de {g['horas'][0]} horas")):
-        a.bar(nom, g[k], .55, color=col)
-        for i, v in enumerate(g[k]):
-            a.text(i, v, f"{v}", ha="center", va="bottom", fontsize=14, weight="bold")
-        a.set_ylim(0, max(g["malas"][0] if k == "avisadas" else 0, g[k].max() * 1.15, 1))
-        _titulo(a, tit, sub)
+    orden = ["ECMWF original", "Persistencia", "Climatología", met]
+    et = ["ECMWF\noriginal", "Repetir\nel día de ayer", "Promedio\nhistórico", "Calibrado"]
+    x = tab[tab["parte"] == "Examen 9–17 h"].set_index("metodo").loc[orden]
+    for a, k, t, u in ((ax[0, 0], "error_dir", "Error de dirección", "°"), (ax[0, 1], "error_vel", "Error de velocidad", " km/h")):
+        a.bar(et, x[k], .55, color=["#9aa4ae"] * 3 + [VERDE])
+        for i, v in enumerate(x[k]):
+            a.text(i, v, f"{v:.0f}{u}" if u == "°" else f"{v:.1f}{u}", ha="center", va="bottom", fontsize=14, weight="bold")
+        a.set_ylim(0, x[k].max() * 1.15)
+        a.grid(axis="y", color=TENUE)
+        _titulo(a, t, "Menos es mejor")
     a = ax[1, 0]
-    b = pd.cut(t["p_cal"], [0, .5, .7, .8, .9, .95, .98, 1.0001], right=False)
-    q = t.groupby(b, observed=True).agg(p=("p_cal", "mean"), y=("y", "mean"), n=("y", "size"))
-    a.plot([0, 100], [0, 100], color="#b8bec6", ls="--")
-    a.plot(100 * q["p"], 100 * q["y"], "-o", color=VERDE, ms=9, lw=2)
-    for p, y, n in zip(100 * q["p"], 100 * q["y"], q["n"]):
-        a.annotate(f"{n} h", (p, y), xytext=(9, -13), textcoords="offset points", fontsize=10, color=GRIS)
-    a.set(xlim=(0, 104), ylim=(0, 104))
-    a.set_xlabel("Probabilidad calibrada (%)", color=GRIS); a.set_ylabel("Favorable de verdad (%)", color=GRIS)
-    _titulo(a, "¿La probabilidad es creíble?", "Ideal: sobre la línea gris")
+    partes = ["Examen, hoy", "Examen, mañana", "Examen, pasado mañana"]
+    for j, (n, col, nom) in enumerate((("ECMWF original", "#9aa4ae", "ECMWF original"), (met, VERDE, "Calibrado"))):
+        v = [tab[(tab["parte"] == p) & (tab["metodo"] == n)]["error_vector"].iloc[0] for p in partes]
+        pos = np.arange(3) + (j - .5) * .36
+        a.bar(pos, v, .33, color=col, label=nom)
+        for p, q in zip(pos, v):
+            a.text(p, q, f"{q:.1f}", ha="center", va="bottom", fontsize=12)
+    a.set_xticks(range(3), ["Hoy", "Mañana", "Pasado mañana"])
+    a.set_ylim(0, a.get_ylim()[1] * 1.18)
+    a.grid(axis="y", color=TENUE)
+    a.legend(frameon=False, ncol=2, loc="upper left")
+    _titulo(a, "Error conjunto (dirección y velocidad), km/h", "Por día de pronóstico")
     a = ax[1, 1]
-    val = [(t["pro_vel"] - t["vel_obs"]).abs().mean(), (t["vel_cal"] - t["vel_obs"]).abs().mean(), br["antes"].mean(), br["despues"].mean()]
-    a.barh([3.2, 2.4, 1, .2], [100, 100 * val[1] / val[0], 100, 100 * val[3] / val[2]], .7, color=["#9aa4ae", VERDE] * 2)
-    for y, v, w, u in zip([3.2, 2.4, 1, .2], val, [100, 100 * val[1] / val[0], 100, 100 * val[3] / val[2]], ["km/h", "km/h", "h", "h"]):
-        a.text(w + 1.5, y, f"{v:.1f} {u}", va="center", fontsize=13, weight="bold")
-    a.set_yticks([3.2, 2.4, 1, .2], ["Velocidad\noriginal", "Velocidad\ncalibrada", "Hora de brisa\noriginal", "Hora de brisa\ncorregida"])
-    a.set(xlim=(0, 125)); a.set_xticks([])
-    _titulo(a, "Error medio", "Menos es mejor")
+    a.plot([0, 100], [0, 100], color="#b8bec6", ls="--")
+    a.plot(100 * conf["p"], 100 * conf["y"], "-o", color=VERDE, ms=9, lw=2)
+    a.set(xlim=(0, 104), ylim=(0, 104))
+    a.set_xlabel("Probabilidad de viento favorable que dio (%)", color=GRIS)
+    a.set_ylabel("Veces que fue favorable (%)", color=GRIS)
+    _titulo(a, "¿La probabilidad es creíble?", "Ideal: sobre la línea gris")
     for q in ax.flat:
-        q.tick_params(length=0); q.set_axisbelow(True)
-    for q in ax[0]:
-        q.grid(axis="y", color=TENUE)
+        q.tick_params(length=0)
+        q.set_axisbelow(True)
     fig.savefig(ruta)
     plt.close(fig)

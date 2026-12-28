@@ -1,4 +1,4 @@
-"""Histórico. Uso: python 7_Validacion_Historica.py descargar | analizar | calibrar"""
+"""Histórico. Uso: python 7_Validacion_Historica.py descargar | analizar | corridas | entrenar"""
 import sys
 import tempfile
 import time
@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pandas as pd
 
-import calibracion
 import config as c
 import corridas
 import grafica
 import metricas as m
+import mos
 import redmet
 import telegram
 from seguro import correr
@@ -80,25 +80,54 @@ def bajar_corridas():
     print("Porcentaje sin dato por variable:", (100 * d.isna().mean()).round(1).to_dict())
 
 
-def calibrar():
-    horarias = {e: redmet.por_hora(redmet.leer(e)) for e in c.ESTACIONES}
-    ayer = pd.Timestamp.now(tz=c.TZ).normalize() - pd.DateOffset(days=0 if pd.Timestamp.now(tz=c.TZ).hour > 17 else 1)
-    t, ev, br = calibracion.entrenar(horarias, ayer)
-    print(ev.to_string(index=False))            # solo conteos agregados
-    print(f"Error de velocidad: {(t['pro_vel'] - t['vel_obs']).abs().mean():.1f} -> {(t['vel_cal'] - t['vel_obs']).abs().mean():.1f} km/h")
-    print(f"Error de la brisa: {br['antes'].mean():.1f} -> {br['despues'].mean():.1f} h")
-    g = ev[ev["periodo"] == "todo"].set_index("modelo")
-    o, k = g.loc["Pronóstico original"], g.loc["Calibrado"]
+def entrenar():
+    """Elige el método con datos hasta jun-2026, lo examina con los posteriores y guarda el modelo titular."""
+    obs = mos.observado()
+    datos = mos.preparar(obs)
+    t = mos.validar(datos, obs)
+    ev = t[t["hora"].isin(mos.HORAS_EVAL)]
+    sel, exa = ev[ev["corrida"] < mos.EXAMEN], ev[ev["corrida"] >= mos.EXAMEN]
+    rs = mos.resumen(sel)
+    met = rs[rs["metodo"].isin(mos.METODOS)].sort_values("error_vector")["metodo"].iloc[0]
+    v = exa[exa["hora"].between(*c.VENTANA)]
+    partes = [("Selección 9–17 h", sel), ("Examen 9–17 h", exa), ("Examen ventana 12–16 h", v)]
+    partes += [(f"Examen, {n}", exa[exa["lead"] == k]) for k, n in enumerate(("hoy", "mañana", "pasado mañana"))]
+    partes += [(f"Examen, {i['nombre']}", exa[exa["estacion"] == e]) for e, i in c.ESTACIONES.items()]
+    partes += [("Examen, zafra nov-dic", exa[exa["corrida"] >= "2026-11-01"]),
+               ("Zafra ene-abr 2026 (selección)", sel[(sel["corrida"] >= "2026-01-01") & (sel["corrida"] < "2026-05-01")])]
+    tab = pd.concat([mos.resumen(z).assign(parte=n) for n, z in partes if len(z)])
+    mej = pd.DataFrame([{"parte": n, "metodo": met, **mos.mejora(z, met, b)} for n, z in partes if len(z)
+                        for b in ("ECMWF original", "Climatología", "Persistencia")])
+    c.RESULTADOS.mkdir(exist_ok=True)
+    tab.to_csv(c.RESULTADOS / "mos_evaluacion.csv", index=False)
+    mej.to_csv(c.RESULTADOS / "mos_mejora.csv", index=False)
+    pd.set_option("display.width", 250, "display.max_columns", 40)
+    print(tab.to_string(index=False))
+    print(mej.drop(columns="metodo").to_string(index=False))
+    b = pd.cut(exa[f"{met}|p"], [0, .2, .5, .7, .8, .9, .95, 1.001], right=False)
+    conf = exa.groupby(b, observed=True).agg(p=(f"{met}|p", "mean"), y=("y_fav", "mean"), n=("y_fav", "size")).reset_index(drop=True)
+    print("Fiabilidad de la probabilidad:"); print(conf.round(3).to_string(index=False))
+    conf.to_csv(c.RESULTADOS / "mos_fiabilidad.csv", index=False)
+    modelo = mos.ajustar_final(datos, met, pd.Timestamp.now(tz=c.TZ).tz_localize(None).normalize())
+    # Rango del 80 % de la velocidad, con los errores de los bloques de selección; se comprueba en el examen
+    err = (sel["y_vel"] - sel[f"{met}|vel"]).groupby([sel["estacion"], sel["hora"]]).quantile([.1, .9]).unstack()
+    q = err.reindex(pd.MultiIndex.from_frame(exa[["estacion", "hora"]])).to_numpy() + exa[[f"{met}|vel"]].to_numpy()
+    print(f"Rango del 80 % de la velocidad: contiene {100 * ((exa['y_vel'] >= q[:, 0]) & (exa['y_vel'] <= q[:, 1])).mean():.0f} % en el examen")
+    modelo["rango"] = err
+    mos.guardar(modelo, "titular")
+    (mos.DIR_MODELOS / "aspirante.enc").unlink(missing_ok=True)
+    print(f"Método elegido: {met}. Modelo titular guardado.")
     with tempfile.TemporaryDirectory() as tmp:
-        p = Path(tmp) / "calibracion.png"
-        grafica.calibracion(t, ev, br, p)
-        telegram.imagen(p, f"CALIBRACIÓN en prueba · {t['dia'].nunique()} días, evaluada con días que el modelo no usó\n"
-                           f"Horas no favorables avisadas: original {o['avisadas']} de {o['malas']}, calibrado {k['avisadas']} de {k['malas']}\n"
-                           f"Falsas alarmas: original {o['falsas']}, calibrado {k['falsas']} (de {k['horas']} horas)")
+        p = Path(tmp) / "examen.png"
+        grafica.examen(tab, mej, conf, met, exa["corrida"].nunique(), p)
+        m1 = mej[(mej["parte"] == "Examen 9–17 h") & (mej["comparado_con"] == "ECMWF original")].iloc[0]
+        telegram.imagen(p, f"PRONÓSTICO CALIBRADO · examen con {exa['corrida'].nunique()} días que no usó para aprender\n"
+                           f"Frente al ECMWF original: error de dirección {-m1['dir_mejora']:+.0f} %, error de velocidad {-m1['vel_mejora']:+.0f} %\n"
+                           "Sigue en validación: no cambia el pronóstico oficial.")
 
 
 if __name__ == "__main__":
-    accion = {"descargar": descargar, "analizar": analizar, "calibrar": calibrar, "corridas": bajar_corridas}.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    accion = {"descargar": descargar, "analizar": analizar, "entrenar": entrenar, "corridas": bajar_corridas}.get(sys.argv[1] if len(sys.argv) > 1 else "")
     if not accion:
-        sys.exit("Uso: descargar | analizar | calibrar")
+        sys.exit("Uso: descargar | analizar | corridas | entrenar")
     correr(accion)

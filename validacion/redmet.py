@@ -177,4 +177,6 @@ def por_hora(s):
     n = g["u"].count()
     h["dir"] = np.rad2deg(np.arctan2(h["u"], h["v"])) % 360
     h.loc[(n < 2) | (np.hypot(h["u"], h["v"]) < 0.1), "dir"] = np.nan    # calma: sin dirección
-    return h[["vel", "max", "dir"]]
+    h["u"], h["v"] = -h["u"], -h["v"]        # hacia dónde va: u = este, v = norte
+    h.loc[n < 2, ["u", "v", "vel"]] = np.nan
+    return h[["vel", "max", "dir", "u", "v"]]
