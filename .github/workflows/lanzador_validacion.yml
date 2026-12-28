@@ -1,0 +1,37 @@
+name: Lanzador validacion diaria (8:00 AM)
+
+# Solo LANZA el workflow validacion_diaria.yml de la rama 'validacion'. No toca 2_Results,
+# el Power BI ni los mensajes a los grupos: el resultado llega solo al chat personal.
+# Esta en main porque GitHub solo ejecuta los horarios (cron) de la rama principal.
+# Se lanza a las 6:47 AM de Guatemala y la validacion ESPERA hasta las 8:00 para enviar,
+# porque GitHub suele atrasar los horarios. A las 7:33 hay un respaldo, por si el primero falla.
+on:
+  schedule:
+    - cron: '47 12 * * *'
+    - cron: '33 13 * * *'
+  workflow_dispatch:
+
+jobs:
+  lanzar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+
+    steps:
+      - name: Lanzar la validacion si no se lanzo ya hoy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENTO: ${{ github.event_name }}
+        run: |
+          DESDE="$(TZ=America/Guatemala date +%F)T06:00:00Z"   # 00:00 hora Guatemala
+          N=$(gh api "repos/$REPO/actions/workflows/validacion_diaria.yml/runs?event=workflow_dispatch&created=>=$DESDE" \
+                --jq '[.workflow_runs[] | select(.conclusion=="success" or .status!="completed")] | length')
+          echo "Validaciones lanzadas hoy: $N"
+          if [ "$EVENTO" = "schedule" ] && [ "$N" -gt 0 ]; then
+            echo "Ya se lanzo: no se repite."
+          else
+            gh workflow run validacion_diaria.yml --repo "$REPO" --ref validacion -f esperar_hasta=08:00
+            echo "Validacion lanzada."
+          fi
