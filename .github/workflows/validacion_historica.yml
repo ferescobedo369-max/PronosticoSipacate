@@ -6,6 +6,7 @@ name: Validacion historica (REDMET)
 #   analizar  = fase 2: compara pronosticos y estaciones, y envia el resumen al chat personal
 #   corridas  = baja las corridas ECMWF archivadas desde 2024 (dato publico)
 #   entrenar  = ajusta y examina el pronostico calibrado (en validacion)
+#   tendencias = resume por mes y zafra la velocidad y direccion de las estaciones (solo agregados)
 on:
   push:
     branches: [validacion]
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       orden:
-        description: 'formato, descargar, analizar, corridas o entrenar'
+        description: 'formato, descargar, analizar, corridas, entrenar o tendencias'
         required: true
         default: 'formato'
 
@@ -73,6 +74,7 @@ jobs:
             analizar)  python 7_Validacion_Historica.py analizar ;;
             corridas)  python 7_Validacion_Historica.py corridas ;;
             entrenar)  python 7_Validacion_Historica.py entrenar ;;
+            tendencias) python 9_Tendencias.py ;;
             *) echo "Orden no reconocida"; exit 1 ;;
           esac
 
