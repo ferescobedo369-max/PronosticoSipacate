@@ -1,0 +1,36 @@
+name: Condiciones de viento (rama datos)
+on:
+  push:
+    branches: [datos]
+    paths: ['condiciones.py']
+jobs:
+  correr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      DIR_PRONOSTICOS: ${{ github.workspace }}/_main/2_Results
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: datos}
+      - uses: actions/checkout@v4
+        with: {ref: validacion, path: v, persist-credentials: false, sparse-checkout: validacion}
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: _main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            2_Results/**/Area_forecast_mean_median_*.csv
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -q -r v/validacion/requirements.txt
+      - name: Correr el modelo
+        env:
+          CLAVE_DATOS: ${{ secrets.CLAVE_DATOS }}
+        run: python -u condiciones.py
+      - run: |
+          git config user.name 'actions-user'; git config user.email 'action@github.com'
+          git add condiciones.csv openmeteo_29_31.csv; git diff --staged --quiet || { git commit -q -m "Datos: condiciones de viento 26 al 31 dic"; git push -q origin HEAD:datos; }
