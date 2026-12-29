@@ -1,0 +1,18 @@
+name: Open-Meteo por punto (rama datos)
+on:
+  push:
+    branches: [datos]
+    paths: ['openmeteo.py']
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: datos}
+      - run: pip install -q pandas requests && python openmeteo.py
+      - run: |
+          git config user.name 'actions-user'; git config user.email 'action@github.com'
+          git add openmeteo_puntos.csv; git diff --staged --quiet || { git commit -q -m "Datos: Open-Meteo por punto"; git push -q origin HEAD:datos; }
