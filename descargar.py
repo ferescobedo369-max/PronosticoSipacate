@@ -133,4 +133,4 @@ except Aviso as e:
     print("ERROR:", e); sys.exit(1)
 except Exception as e:      # sin el texto del error: podría traer lecturas
     print("ERROR", type(e).__name__, [x.lineno for x in traceback.extract_tb(e.__traceback__)]); sys.exit(1)
-# Actualizado el 28-dic-2026, 18:00
+# Actualizado el 30-dic-2026, 08:50
