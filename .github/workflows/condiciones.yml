@@ -33,4 +33,4 @@ jobs:
         run: python -u condiciones.py
       - run: |
           git config user.name 'actions-user'; git config user.email 'action@github.com'
-          git add condiciones.csv openmeteo_29_31.csv; git diff --staged --quiet || { git commit -q -m "Datos: condiciones de viento 26 al 31 dic"; git push -q origin HEAD:datos; }
+          git add condiciones_actual.csv openmeteo_actual.csv; git diff --staged --quiet || { git commit -q -m "Datos: condiciones de viento 26 al 31 dic"; git push -q origin HEAD:datos; }
